@@ -2,7 +2,7 @@
   "name": "repowiki-chat",
   "displayName": "RepoWiki Chat",
   "description": "Chat with DeepWiki, CodeWiki, and Zread wiki backends about any public GitHub repository.",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "publisher": "repowiki",
   "repository": {
     "type": "git",
@@ -54,6 +54,11 @@
     "configuration": {
       "title": "RepoWiki Chat",
       "properties": {
+        "repowiki.zreadToken": {
+          "type": "string",
+          "default": "",
+          "description": "Optional Zread token stored in settings. Prefer the Token button or the RepoWiki Chat: Set Zread Token command, which store it securely in SecretStorage."
+        },
         "repowiki.zreadModel": {
           "type": "string",
           "default": "",

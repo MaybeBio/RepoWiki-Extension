@@ -27,9 +27,9 @@ Press F5 to launch the Extension Development Host, or run `npm run package` to b
 ## Zread token
 
 1. Log in at zread.ai and run `JSON.parse(localStorage.getItem("CGX_AUTH_STORAGE")).state.token` in the console.
-2. Run the command `RepoWiki Chat: Set Zread Token` and paste the token.
+2. Click the **Token** button in the top bar (or run `RepoWiki Chat: Set Zread Token`) and paste the token.
 
-The token is stored in VS Code SecretStorage.
+Alternatively, set `repowiki.zreadToken` in Settings. The Token button stores it in VS Code SecretStorage, which is preferred.
 
 ## Settings
 

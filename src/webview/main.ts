@@ -132,7 +132,10 @@ newConvBtn.title = 'New conversation';
 const settingsBtn = el('button', 'btn icon settings-btn', '⚙');
 settingsBtn.type = 'button';
 settingsBtn.title = 'Settings';
-topbarActions.append(newConvBtn, settingsBtn);
+const tokenBtn = el('button', 'btn icon token-btn', 'Token');
+tokenBtn.type = 'button';
+tokenBtn.title = 'Set Zread token';
+topbarActions.append(newConvBtn, tokenBtn, settingsBtn);
 topbar.append(backBtn, titleEl, topbarActions);
 
 const homeView = el('section', 'home-view');
@@ -1179,6 +1182,10 @@ newConvBtn.addEventListener('click', () => {
 
 settingsBtn.addEventListener('click', () => {
   post({ type: 'openSettings' });
+});
+
+tokenBtn.addEventListener('click', () => {
+  post({ type: 'setZreadToken' });
 });
 
 backendSelect.addEventListener('change', () => {

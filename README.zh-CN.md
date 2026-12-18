@@ -27,9 +27,9 @@ npm run build
 ## 配置 Zread
 
 1. 登录 zread.ai，在控制台执行 `JSON.parse(localStorage.getItem("CGX_AUTH_STORAGE")).state.token` 取 Token。
-2. 运行命令 `RepoWiki Chat: Set Zread Token` 粘贴。
+2. 点击顶栏的 **Token** 按钮（或运行命令 `RepoWiki Chat: Set Zread Token`）粘贴。
 
-Token 存于 VS Code 的 SecretStorage。
+也可以在设置里填写 `repowiki.zreadToken`；Token 按钮方式会存在 VS Code SecretStorage，更安全。
 
 ## 设置
 

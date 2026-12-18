@@ -65,7 +65,14 @@ export class RepoWikiViewProvider implements vscode.WebviewViewProvider {
           SETTINGS_QUERY,
         );
       },
-      getZreadToken: () => Promise.resolve(this.context.secrets.get(TOKEN_KEY)),
+      getZreadToken: async () => {
+        const secret = await this.context.secrets.get(TOKEN_KEY);
+        if (secret) return secret;
+        const fromSettings = vscode.workspace
+          .getConfiguration('repowiki')
+          .get<string>('zreadToken', '');
+        return fromSettings.trim() || undefined;
+      },
       storeZreadToken: async (value) => {
         await this.context.secrets.store(TOKEN_KEY, value);
       },
