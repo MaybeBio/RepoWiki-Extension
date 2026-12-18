@@ -37,14 +37,6 @@ interface UiState {
   streaming: Set<string>; // messageIds
   reasoningOpen: Set<string>;
   searchSeq: number;
-  filePickerOpen: boolean;
-  filePickerFiles: string[];
-  filePickerQuery: string;
-  filePickerSelected: Set<string>;
-  filePickerLoading: boolean;
-  filePickerNote?: string;
-  filePickerRequestId: string | null;
-  filePickerSeq: number;
 }
 
 const state: UiState = {
@@ -66,14 +58,6 @@ const state: UiState = {
   streaming: new Set<string>(),
   reasoningOpen: new Set<string>(),
   searchSeq: 0,
-  filePickerOpen: false,
-  filePickerFiles: [],
-  filePickerQuery: '',
-  filePickerSelected: new Set<string>(),
-  filePickerLoading: false,
-  filePickerNote: undefined,
-  filePickerRequestId: null,
-  filePickerSeq: 0,
 };
 
 const SUPPORTS_SEARCH: Record<BackendId, boolean> = {
@@ -226,11 +210,7 @@ for (const option of ATTACH_OPTIONS) {
   item.addEventListener('click', () => {
     state.attachMenuOpen = false;
     renderAttachMenu();
-    if (option.kind === 'files') {
-      openFilePicker();
-    } else {
-      post({ type: 'attach', kind: option.kind });
-    }
+    post({ type: 'attach', kind: option.kind });
   });
   attachMenu.appendChild(item);
 }
@@ -246,31 +226,7 @@ composer.append(attachmentChipsEl, composerRow);
 
 chatView.append(selectors, bannerArea, messagesEl, composer);
 
-const filePickerOverlay = el('div', 'modal-overlay');
-filePickerOverlay.hidden = true;
-const filePicker = el('div', 'file-picker');
-const fpHeader = el('div', 'file-picker-header');
-fpHeader.appendChild(el('div', 'file-picker-title', 'Add files'));
-const fpClose = el('button', 'icon-button fp-close', '✕');
-fpClose.type = 'button';
-fpClose.title = 'Close';
-fpHeader.appendChild(fpClose);
-const fpSearch = el('input', 'file-picker-search');
-fpSearch.type = 'text';
-fpSearch.placeholder = 'Search files…';
-fpSearch.autocomplete = 'off';
-fpSearch.spellcheck = false;
-const fpMeta = el('div', 'file-picker-meta');
-const fpList = el('div', 'file-picker-list');
-const fpFooter = el('div', 'file-picker-footer');
-const fpCancel = el('button', 'btn secondary', 'Cancel');
-fpCancel.type = 'button';
-const fpAdd = el('button', 'btn primary', 'Add');
-fpAdd.type = 'button';
-fpFooter.append(fpCancel, fpAdd);
-filePicker.append(fpHeader, fpSearch, fpMeta, fpList, fpFooter);
-filePickerOverlay.appendChild(filePicker);
-shell.append(topbar, homeView, chatView, filePickerOverlay);
+shell.append(topbar, homeView, chatView);
 
 // ---------------------------------------------------------------------------
 // State helpers
@@ -718,77 +674,6 @@ function updateComposerState(): void {
   sendBtn.disabled = inputEl.value.trim().length === 0 || state.repoInput.trim().length === 0;
 }
 
-function openFilePicker(): void {
-  state.filePickerOpen = true;
-  state.filePickerLoading = true;
-  state.filePickerFiles = [];
-  state.filePickerQuery = '';
-  state.filePickerSelected.clear();
-  state.filePickerNote = undefined;
-  const requestId = String(++state.filePickerSeq);
-  state.filePickerRequestId = requestId;
-  fpSearch.value = '';
-  post({ type: 'listFiles', requestId });
-  renderFilePicker();
-}
-
-function closeFilePicker(): void {
-  state.filePickerOpen = false;
-  state.filePickerRequestId = null;
-  renderFilePicker();
-}
-
-function filteredPickerFiles(): string[] {
-  const tokens = state.filePickerQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  if (tokens.length === 0) return state.filePickerFiles;
-  return state.filePickerFiles.filter((file) => {
-    const lower = file.toLowerCase();
-    return tokens.every((t) => lower.includes(t));
-  });
-}
-
-function renderFilePicker(): void {
-  filePickerOverlay.hidden = !state.filePickerOpen;
-  if (!state.filePickerOpen) return;
-  const files = filteredPickerFiles();
-  const count = state.filePickerSelected.size;
-  fpAdd.textContent = count > 0 ? `Add (${count})` : 'Add';
-  fpAdd.disabled = count === 0;
-
-  if (state.filePickerLoading) {
-    fpMeta.textContent = 'Loading files…';
-    fpList.textContent = '';
-    return;
-  }
-  const shown = files.slice(0, 300);
-  const more = files.length - shown.length;
-  fpMeta.textContent = state.filePickerNote
-    ? state.filePickerNote
-    : `${files.length} of ${state.filePickerFiles.length} files${more > 0 ? ` · showing first ${shown.length}` : ''}`;
-
-  fpList.textContent = '';
-  for (const file of shown) {
-    const row = el('label', 'file-row');
-    const checkbox = document.createElement('input');
-    checkbox.type = 'checkbox';
-    checkbox.checked = state.filePickerSelected.has(file);
-    checkbox.addEventListener('change', () => {
-      if (checkbox.checked) state.filePickerSelected.add(file);
-      else state.filePickerSelected.delete(file);
-      const n = state.filePickerSelected.size;
-      fpAdd.textContent = n > 0 ? `Add (${n})` : 'Add';
-      fpAdd.disabled = n === 0;
-    });
-    const name = el('span', 'file-row-name', file);
-    name.title = file;
-    row.append(checkbox, name);
-    fpList.appendChild(row);
-  }
-  if (shown.length === 0) {
-    fpList.appendChild(el('div', 'file-picker-empty', state.filePickerFiles.length === 0 ? 'No files found' : 'No files match'));
-  }
-}
-
 function renderAll(): void {
   renderHeader();
   renderHistory();
@@ -1222,14 +1107,6 @@ function handleSearchResults(msg: Extract<HostToWebview, { type: 'searchResults'
   renderDropdown();
 }
 
-function handleWorkspaceFiles(msg: Extract<HostToWebview, { type: 'workspaceFiles' }>): void {
-  if (!state.filePickerOpen || msg.requestId !== state.filePickerRequestId) return;
-  state.filePickerLoading = false;
-  state.filePickerFiles = msg.files;
-  state.filePickerNote = msg.note;
-  renderFilePicker();
-}
-
 function handleTokenStatus(msg: Extract<HostToWebview, { type: 'tokenStatus' }>): void {
   state.zreadTokenSet = msg.set;
   if (msg.set && state.banner?.action === 'token') {
@@ -1272,9 +1149,6 @@ function onHostMessage(msg: HostToWebview): void {
       return;
     case 'searchResults':
       handleSearchResults(msg);
-      return;
-    case 'workspaceFiles':
-      handleWorkspaceFiles(msg);
       return;
     case 'tokenStatus':
       handleTokenStatus(msg);
@@ -1399,26 +1273,6 @@ attachBtn.addEventListener('click', (ev) => {
   ev.stopPropagation();
   state.attachMenuOpen = !state.attachMenuOpen;
   renderAttachMenu();
-});
-
-fpSearch.addEventListener('input', () => {
-  state.filePickerQuery = fpSearch.value;
-  renderFilePicker();
-});
-
-fpCancel.addEventListener('click', closeFilePicker);
-fpClose.addEventListener('click', closeFilePicker);
-filePickerOverlay.addEventListener('mousedown', (ev) => {
-  if (ev.target === filePickerOverlay) closeFilePicker();
-});
-fpAdd.addEventListener('click', () => {
-  const paths = Array.from(state.filePickerSelected);
-  if (paths.length === 0) return;
-  post({ type: 'attachFiles', paths });
-  closeFilePicker();
-});
-document.addEventListener('keydown', (ev) => {
-  if (ev.key === 'Escape' && state.filePickerOpen) closeFilePicker();
 });
 
 document.addEventListener('click', (ev) => {

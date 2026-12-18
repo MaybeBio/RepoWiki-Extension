@@ -6,7 +6,7 @@ import { AttachmentError } from './types';
 import type { AttachmentKind } from './types';
 
 const MAX_FILE_BYTES = 512 * 1024;
-const MAX_FILES = 20000;
+const MAX_FILES = 50000;
 const MAX_TREE_FILES = 2000;
 const DIFF_TIMEOUT_MS = 10000;
 const DIFF_MAX_BUFFER = 5 * 1024 * 1024;
@@ -125,7 +125,13 @@ export class VscodeAttachmentProvider implements AttachmentProvider {
   private async collectFiles(): Promise<{ label: string; content: string }[]> {
     const files = await this.listFiles();
     const items = files.map((label) => ({ label }));
-    const picked = await vscode.window.showQuickPick(items, { canPickMany: true });
+    const picked = await vscode.window.showQuickPick(items, {
+      canPickMany: true,
+      title: 'Select files',
+      placeHolder: 'Search files by name or path (space to narrow further)',
+      matchOnDescription: true,
+      matchOnDetail: true,
+    });
     if (!picked || picked.length === 0) {
       throw new AttachmentError(NO_FILES_MESSAGE);
     }
