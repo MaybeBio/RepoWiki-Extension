@@ -745,6 +745,7 @@ textarea:focus {
 .markdown-body a {
   color: var(--vscode-textLink-foreground);
   text-decoration: none;
+  cursor: pointer;
 }
 
 .markdown-body a:hover {

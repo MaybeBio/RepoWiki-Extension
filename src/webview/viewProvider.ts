@@ -65,8 +65,14 @@ export class RepoWikiViewProvider implements vscode.WebviewViewProvider {
       openUrl: async (url) => {
         try {
           await vscode.commands.executeCommand('simpleBrowser.show', url);
-        } catch {
-          await vscode.env.openExternal(vscode.Uri.parse(url));
+        } catch (err) {
+          output.appendLine(`simpleBrowser.show failed: ${String(err)}`);
+          try {
+            await vscode.env.openExternal(vscode.Uri.parse(url));
+          } catch (err2) {
+            output.appendLine(`openExternal failed: ${String(err2)}`);
+            throw err2;
+          }
         }
       },
       openSettings: async () => {

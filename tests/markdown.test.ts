@@ -67,4 +67,11 @@ describe('enhanceCodeBlocks', () => {
     expect(container.querySelector('.code-block')).toBeNull();
     expect(container.textContent).toBe('hello');
   });
+
+  it('moves link targets to data-href while keeping reference anchors', () => {
+    const html = renderMarkdown('See [docs](https://example.com/a) and [1]', 1);
+    expect(html).toContain('data-href="https://example.com/a"');
+    expect(html).not.toContain(' href="https://example.com/a"');
+    expect(html).toContain('<a href="#" data-ref="1">[1]</a>');
+  });
 });

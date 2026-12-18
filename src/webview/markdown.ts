@@ -53,7 +53,22 @@ export function renderMarkdown(markdown: string, referenceCount?: number): strin
     }
   }
 
-  return DOMPurify.sanitize(template.innerHTML, { ADD_ATTR: ['data-ref'] });
+  const clean = DOMPurify.sanitize(template.innerHTML, { ADD_ATTR: ['data-ref'] });
+  // Move ordinary link targets to data-href so the VS Code webview's own link
+  // interception never swallows them; our click handler opens them explicitly
+  // (in the built-in Simple Browser). Reference anchors keep their data-ref.
+  const holder = document.createElement('template');
+  holder.innerHTML = clean;
+  holder.content.querySelectorAll('a').forEach((anchor) => {
+    if (anchor.hasAttribute('data-ref')) return;
+    const href = anchor.getAttribute('href');
+    if (!href) return;
+    anchor.removeAttribute('href');
+    anchor.setAttribute('data-href', href);
+    anchor.setAttribute('role', 'link');
+    anchor.tabIndex = 0;
+  });
+  return holder.innerHTML;
 }
 
 /**

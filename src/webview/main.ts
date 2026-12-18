@@ -1369,8 +1369,8 @@ messagesEl.addEventListener('click', (ev) => {
 
   const anchor = target.closest('a');
   if (!anchor) return;
+  ev.preventDefault();
   if (anchor.hasAttribute('data-ref')) {
-    ev.preventDefault();
     const messageEl = anchor.closest('.message');
     const messageId = messageEl instanceof HTMLElement ? messageEl.dataset.messageId : undefined;
     const refIndex = Number(anchor.getAttribute('data-ref')) - 1;
@@ -1380,12 +1380,36 @@ messagesEl.addEventListener('click', (ev) => {
     postOpenReference(found.conversation, found.message, refIndex);
     return;
   }
-  const href = anchor.getAttribute('href') ?? '';
-  if (/^https?:\/\//i.test(href)) {
-    ev.preventDefault();
-    post({ type: 'openUrl', url: href });
-  }
+  const rawHref = anchor.getAttribute('data-href') ?? anchor.getAttribute('href') ?? '';
+  if (!rawHref || rawHref.startsWith('#')) return;
+  const messageEl = anchor.closest('.message');
+  const messageId = messageEl instanceof HTMLElement ? messageEl.dataset.messageId : undefined;
+  const found = messageId ? findAssistantMessage(messageId) : undefined;
+  const url = resolveLink(rawHref, found?.conversation);
+  if (url) post({ type: 'openUrl', url });
 });
+
+function resolveLink(rawHref: string, conversation: Conversation | undefined): string | null {
+  if (/^https?:\/\//i.test(rawHref)) return rawHref;
+  if (/^mailto:/i.test(rawHref)) return null;
+  // CodeWiki links look like ](%2Fowner%2Frepo%2Fpath) or ](/owner/repo/...).
+  if (rawHref.startsWith('%2F') || rawHref.startsWith('%2f') || rawHref.startsWith('/')) {
+    let decoded = rawHref;
+    try {
+      decoded = decodeURIComponent(rawHref);
+    } catch {
+      // keep raw
+    }
+    if (decoded.startsWith('/')) return `https://github.com${decoded}`;
+    return null;
+  }
+  const repo = conversation?.repo;
+  if (!repo) return null;
+  const cleaned = rawHref.replace(/^\/+/, '');
+  if (conversation?.backend === 'zread') return `https://zread.ai/${repo}/${cleaned}`;
+  if (conversation?.backend === 'deepwiki') return `https://deepwiki.com/${repo}/${cleaned}`;
+  return `https://github.com/${repo}/blob/HEAD/${cleaned}`;
+}
 
 function postOpenReference(
   conversation: Conversation,
