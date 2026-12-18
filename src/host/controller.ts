@@ -444,11 +444,12 @@ export class ChatController {
         }
         const body = retried ? NEW_THREAD_BANNER + result.body : result.body;
         const storedAnswer: AskedAnswer = { ...result, body };
+        const reasoning = result.reasoning ?? entry.reasoning;
         const patch: Partial<AssistantMessage> = {
           status: 'done',
           body,
           references: result.references,
-          ...(entry.reasoning ? { reasoning: entry.reasoning } : {}),
+          ...(reasoning ? { reasoning } : {}),
           ...(result.summary !== undefined ? { summary: result.summary } : {}),
           ...(result.stats !== undefined ? { stats: result.stats } : {}),
         };

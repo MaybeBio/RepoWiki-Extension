@@ -55,3 +55,35 @@ export function renderMarkdown(markdown: string, referenceCount?: number): strin
 
   return DOMPurify.sanitize(template.innerHTML, { ADD_ATTR: ['data-ref'] });
 }
+
+/**
+ * Wrap every fenced code block in a `.code-block` shell with a header showing
+ * the language and a copy button. Runs on the live DOM after `renderMarkdown`
+ * has set `innerHTML`, so the copy button is wired via event delegation in
+ * `main.ts` (no inline handlers, keeping the CSP intact).
+ */
+export function enhanceCodeBlocks(container: HTMLElement): void {
+  const blocks = container.querySelectorAll<HTMLElement>('pre');
+  for (const pre of blocks) {
+    const code = pre.querySelector('code');
+    const langMatch = code?.className.match(/language-(\S+)/);
+    const lang = langMatch ? langMatch[1] : '';
+
+    const wrapper = document.createElement('div');
+    wrapper.className = 'code-block';
+
+    const header = document.createElement('div');
+    header.className = 'code-header';
+    const langLabel = document.createElement('span');
+    langLabel.className = 'code-lang';
+    langLabel.textContent = lang;
+    const copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'copy-btn';
+    copyBtn.textContent = '复制';
+    header.append(langLabel, copyBtn);
+
+    pre.before(wrapper);
+    wrapper.append(header, pre);
+  }
+}

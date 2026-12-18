@@ -4,7 +4,7 @@ import { normalizeRepo } from '../backends/repo';
 import type { BackendId, DeepWikiMode, Reference, RepoHit } from '../backends/types';
 import type { HostToWebview, WebviewToHost } from '../protocol/messages';
 import type { AssistantMessage, Conversation, Message } from '../state/types';
-import { renderMarkdown } from './markdown';
+import { enhanceCodeBlocks, renderMarkdown } from './markdown';
 
 declare function acquireVsCodeApi(): {
   postMessage(message: unknown): void;
@@ -139,7 +139,9 @@ const historyList = el('div', 'history-list');
 historyPanel.appendChild(historyList);
 
 const selectors = el('section', 'selectors');
-const backendRow = el('div', 'selector-row');
+const selectorRow = el('div', 'selector-row');
+
+const backendGroup = el('div', 'selector-group');
 const backendLabel = el('label', 'selector-label', '后端');
 backendLabel.htmlFor = 'backend-select';
 const backendSelect = el('select', 'backend-select');
@@ -150,9 +152,9 @@ for (const id of BACKEND_IDS) {
   option.textContent = BACKEND_LABELS[id];
   backendSelect.appendChild(option);
 }
-backendRow.append(backendLabel, backendSelect);
+backendGroup.append(backendLabel, backendSelect);
 
-const modeRow = el('div', 'selector-row');
+const modeGroup = el('div', 'selector-group');
 const modeLabel = el('label', 'selector-label', '模式');
 modeLabel.htmlFor = 'mode-select';
 const modeSelect = el('select', 'mode-select');
@@ -163,13 +165,15 @@ for (const mode of MODES) {
   option.textContent = mode.label;
   modeSelect.appendChild(option);
 }
-modeRow.append(modeLabel, modeSelect);
+modeGroup.append(modeLabel, modeSelect);
+
+selectorRow.append(backendGroup, modeGroup);
 
 const repoField = el('div', 'repo-field');
 const repoInput = el('input', 'repo-input');
 repoInput.type = 'text';
 repoInput.id = 'repo-input';
-repoInput.placeholder = '搜索仓库，如 facebook/react';
+repoInput.placeholder = 'GitHub Repo，如 facebook/react';
 repoInput.autocomplete = 'off';
 repoInput.spellcheck = false;
 const repoErrorEl = el('div', 'repo-error');
@@ -178,7 +182,7 @@ const repoDropdown = el('div', 'dropdown');
 repoDropdown.hidden = true;
 repoDropdown.addEventListener('mousedown', (ev) => ev.preventDefault());
 repoField.append(repoInput, repoErrorEl, repoDropdown);
-selectors.append(backendRow, modeRow, repoField);
+selectors.append(selectorRow, repoField);
 
 const bannerArea = el('div', 'banner-area');
 const messagesEl = el('main', 'messages');
@@ -405,10 +409,10 @@ function renderRepoError(): void {
 function renderSelectors(): void {
   backendSelect.value = state.backend;
   modeSelect.value = state.mode;
-  modeRow.hidden = state.backend !== 'deepwiki';
+  modeGroup.hidden = state.backend !== 'deepwiki';
   repoInput.placeholder = SUPPORTS_SEARCH[state.backend]
-    ? '搜索仓库，如 facebook/react'
-    : '手动输入 owner/repo';
+    ? 'GitHub Repo，如 facebook/react'
+    : 'GitHub Repo（owner/repo）';
   renderRepoError();
   renderDropdown();
 }
@@ -511,6 +515,7 @@ function buildMessageElement(message: Message): HTMLElement {
   const references = Array.isArray(message.references) ? message.references : [];
   const markdownEl = el('div', 'markdown-body');
   markdownEl.innerHTML = renderMarkdown(message.body ?? '', references.length);
+  enhanceCodeBlocks(markdownEl);
   bubble.appendChild(markdownEl);
 
   const isStreaming = message.status === 'streaming' || state.streaming.has(message.id);
@@ -1003,6 +1008,7 @@ function handleAnswer(msg: Extract<HostToWebview, { type: 'answer' }>): void {
     message.status = 'done';
     message.body = msg.answer.body;
     if (msg.answer.summary !== undefined) message.summary = msg.answer.summary;
+    if (msg.answer.reasoning) message.reasoning = msg.answer.reasoning;
     message.references = msg.answer.references;
     if (msg.answer.stats !== undefined) message.stats = msg.answer.stats;
   }
@@ -1280,6 +1286,24 @@ messagesEl.addEventListener('click', (ev) => {
     const found = findAssistantMessage(messageId);
     if (!found) return;
     postOpenReference(found.conversation, found.message, refIndex);
+    return;
+  }
+
+  const copyBtn = target.closest('button.copy-btn');
+  if (copyBtn instanceof HTMLButtonElement) {
+    const code = copyBtn.closest('.code-block')?.querySelector('code');
+    const text = code?.textContent ?? '';
+    if (text) {
+      void navigator.clipboard
+        .writeText(text)
+        .then(() => {
+          copyBtn.textContent = '已复制';
+          setTimeout(() => {
+            copyBtn.textContent = '复制';
+          }, 1200);
+        })
+        .catch(() => undefined);
+    }
     return;
   }
 

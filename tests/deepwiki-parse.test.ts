@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ENGINE_MAP, parseCites, parseResponse } from '../src/backends/deepwiki';
+import { codemapToMarkdown, ENGINE_MAP, parseCites, parseResponse } from '../src/backends/deepwiki';
 
 describe('parseResponse', () => {
   it('assembles chunks, references, sources, stats and stops at done', () => {
@@ -111,6 +111,74 @@ describe('parseCites', () => {
 
 describe('ENGINE_MAP', () => {
   it('maps modes to engine ids', () => {
-    expect(ENGINE_MAP).toEqual({ fast: 'multihop_faster', deep: 'agent', codemap: 'codemap' });
+    expect(ENGINE_MAP).toEqual({ fast: 'multihop_mcp', deep: 'omni', codemap: 'codemap' });
+  });
+});
+
+describe('reasoning and reference paths', () => {
+  it('separates omni reasoning chunks from the answer body', () => {
+    const ans = parseResponse(
+      {
+        response: [
+          { type: 'thoughts_start' },
+          { type: 'chunk', data: 'Search the codebase.' },
+          { type: 'thoughts_end' },
+          { type: 'chunk', data: 'Fiber is ' },
+          { type: 'reference', data: { file_path: 'pkg/f.js', range_start: 1, range_end: 2 } },
+          { type: 'done' },
+        ],
+      },
+      'q1',
+    );
+    expect(ans.body).toBe('Fiber is [1]');
+    expect(ans.reasoning).toBe('Search the codebase.');
+  });
+
+  it('strips the "Repo owner/name: " prefix from reference paths', () => {
+    const ans = parseResponse(
+      {
+        response: [
+          {
+            type: 'reference',
+            data: { file_path: 'Repo a/b: src/f.js', range_start: 3, range_end: 9 },
+          },
+        ],
+      },
+      null,
+    );
+    expect(ans.references[0].file_path).toBe('src/f.js');
+    expect(ans.body).toBe('[1]');
+  });
+});
+
+describe('codemapToMarkdown', () => {
+  it('renders title, description, guides and text diagrams', () => {
+    const codemap = JSON.stringify({
+      title: 'What is Fiber?',
+      description: 'Maps the Fiber architecture',
+      metadata: { totalGenerationDurationMs: 51945.7 },
+      traces: [
+        {
+          id: '1',
+          title: 'Anatomy of a Fiber',
+          traceGuide: '## Motivation\n\nA Fiber is work on a component.',
+          traceTextDiagram: 'Fiber <-- ReactFiber.js:1',
+          locations: [],
+        },
+      ],
+    });
+    const out = codemapToMarkdown(codemap);
+    expect(out).toContain('# What is Fiber?');
+    expect(out).toContain('Maps the Fiber architecture');
+    expect(out).toContain('_generated in 51.9s_');
+    expect(out).toContain('## 1. Anatomy of a Fiber');
+    expect(out).toContain('A Fiber is work on a component.');
+    expect(out).toContain('```text\nFiber <-- ReactFiber.js:1\n```');
+  });
+
+  it('returns null for non-codemap text', () => {
+    expect(codemapToMarkdown('just prose')).toBeNull();
+    expect(codemapToMarkdown('{"foo": 1}')).toBeNull();
+    expect(codemapToMarkdown('[1, 2, 3]')).toBeNull();
   });
 });

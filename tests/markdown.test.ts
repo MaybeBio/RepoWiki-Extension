@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import { renderMarkdown } from '../src/webview/markdown';
+import { enhanceCodeBlocks, renderMarkdown } from '../src/webview/markdown';
 
 describe('renderMarkdown', () => {
   it('sanitizes scripts and event handlers', () => {
@@ -44,5 +44,27 @@ describe('renderMarkdown', () => {
     const html = renderMarkdown('# Title\n\n- item [1]', 1);
     expect(html).toContain('<h1>Title</h1>');
     expect(html).toContain('<li>item <a href="#" data-ref="1">[1]</a></li>');
+  });
+});
+
+describe('enhanceCodeBlocks', () => {
+  it('wraps fenced code blocks with a header and copy button', () => {
+    const container = document.createElement('div');
+    container.innerHTML = '<pre><code class="language-js">const x = 1;</code></pre>';
+    enhanceCodeBlocks(container);
+
+    const block = container.querySelector('.code-block');
+    expect(block).not.toBeNull();
+    expect(block?.querySelector('.code-lang')?.textContent).toBe('js');
+    expect(block?.querySelector('button.copy-btn')?.textContent).toBe('复制');
+    expect(block?.querySelector('pre code')?.textContent).toBe('const x = 1;');
+  });
+
+  it('leaves non-code content untouched', () => {
+    const container = document.createElement('div');
+    container.innerHTML = '<p>hello</p>';
+    enhanceCodeBlocks(container);
+    expect(container.querySelector('.code-block')).toBeNull();
+    expect(container.textContent).toBe('hello');
   });
 });

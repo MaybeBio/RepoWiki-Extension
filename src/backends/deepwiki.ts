@@ -19,13 +19,22 @@ import type {
 } from './types';
 
 export const ENGINE_MAP: Record<DeepWikiMode, string> = {
-  fast: 'multihop_faster',
-  deep: 'agent',
+  fast: 'multihop_mcp',
+  deep: 'omni',
   codemap: 'codemap',
 };
 
 const CITE_RE = /<cite\s+([^>]*?)\s*\/?>/g;
 const CITE_ATTR_RE = /(\w+)="([^"]*)"/g;
+
+function cleanReferencePath(filePath: string): string {
+  // The reverse API now emits "Repo owner/name: pkg/f.js"; keep the bare path.
+  if (filePath.startsWith('Repo ')) {
+    const idx = filePath.indexOf(': ');
+    if (idx !== -1) return filePath.slice(idx + 2);
+  }
+  return filePath;
+}
 
 export function parseCites(body: string): { body: string; references: Reference[] } {
   const references: Reference[] = [];
@@ -74,10 +83,12 @@ export function parseResponse(
   const events = query && Array.isArray(query.response) ? query.response : [];
   const bodyParts: string[] = [];
   const summaryParts: string[] = [];
+  const reasoningParts: string[] = [];
   const references: Reference[] = [];
   const sources: SourceFile[] = [];
   const seen = new Set<string>();
   const stats: Record<string, number> = {};
+  let inThoughts = false;
 
   for (const event of events) {
     if (!event || typeof event !== 'object') continue;
@@ -86,15 +97,24 @@ export function parseResponse(
     const data = ev.data;
 
     if (kind === 'chunk') {
-      if (typeof data === 'string') bodyParts.push(data);
+      // ``omni`` wraps its agentic monologue in thoughts_start/thoughts_end;
+      // those chunks are reasoning, not the answer.
+      if (typeof data === 'string') {
+        if (inThoughts) reasoningParts.push(data);
+        else bodyParts.push(data);
+      }
     } else if (kind === 'summary_chunk') {
       if (typeof data === 'string') summaryParts.push(data);
+    } else if (kind === 'thoughts_start') {
+      inThoughts = true;
+    } else if (kind === 'thoughts_end') {
+      inThoughts = false;
     } else if (kind === 'reference') {
       if (!data || typeof data !== 'object') continue;
       const ref = data as Record<string, unknown>;
       if (typeof ref.file_path !== 'string') continue;
       references.push({
-        file_path: ref.file_path,
+        file_path: cleanReferencePath(ref.file_path),
         range_start: typeof ref.range_start === 'number' ? ref.range_start : null,
         range_end: typeof ref.range_end === 'number' ? ref.range_end : null,
       });
@@ -134,14 +154,56 @@ export function parseResponse(
   }
 
   const summary = summaryParts.join('');
+  const reasoning = reasoningParts.join('');
   return {
     body,
     summary: summary || undefined,
+    reasoning: reasoning || undefined,
     references,
     sources,
     stats,
     thread: { queryId: queryId ?? undefined },
   };
+}
+
+/** Render a codemap JSON blob as readable Markdown, or null when not a codemap. */
+export function codemapToMarkdown(text: string): string | null {
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+  const record = data as Record<string, unknown>;
+  if (!Array.isArray(record.traces)) return null;
+
+  const parts: string[] = [];
+  if (typeof record.title === 'string' && record.title) parts.push(`# ${record.title}`);
+  if (typeof record.description === 'string' && record.description) {
+    parts.push(record.description);
+  }
+  const metadata =
+    record.metadata && typeof record.metadata === 'object'
+      ? (record.metadata as Record<string, unknown>)
+      : {};
+  if (typeof metadata.totalGenerationDurationMs === 'number') {
+    parts.push(`_generated in ${(metadata.totalGenerationDurationMs / 1000).toFixed(1)}s_`);
+  }
+
+  for (const trace of record.traces) {
+    if (!trace || typeof trace !== 'object') continue;
+    const t = trace as Record<string, unknown>;
+    const tid = typeof t.id === 'string' ? t.id : '';
+    const title = typeof t.title === 'string' ? t.title : '';
+    parts.push(`## ${tid && title ? `${tid}. ${title}` : tid || title || 'Trace'}`);
+    if (typeof t.traceGuide === 'string' && t.traceGuide) parts.push(t.traceGuide);
+    if (typeof t.traceTextDiagram === 'string' && t.traceTextDiagram) {
+      parts.push(`\`\`\`text\n${t.traceTextDiagram}\n\`\`\``);
+    }
+  }
+
+  return parts.join('\n\n');
 }
 
 export interface WebSocketLike {
@@ -272,15 +334,24 @@ export class DeepWikiBackend implements WikiBackend {
 
     const timeoutMs = mode === 'deep' ? this.deepTimeoutMs : this.timeoutMs;
     try {
-      const events = await this.streamQuery(qid, onEvent, signal, timeoutMs);
-      return parseResponse({ response: events }, qid);
+      const events = await this.streamQuery(qid, onEvent, signal, timeoutMs, mode);
+      return this.finalizeAnswer(parseResponse({ response: events }, qid), mode);
     } catch (err) {
       if (err instanceof CancelledError) throw err;
       if (err instanceof StreamFallback) {
-        return this.pollQuery(qid, mode === 'deep', signal);
+        const answer = await this.pollQuery(qid, mode === 'deep', signal);
+        return this.finalizeAnswer(answer, mode);
       }
       throw err;
     }
+  }
+
+  private finalizeAnswer(answer: AskedAnswer, mode: DeepWikiMode): AskedAnswer {
+    if (mode === 'codemap') {
+      const rendered = codemapToMarkdown(answer.body);
+      if (rendered !== null) answer.body = rendered;
+    }
+    return answer;
   }
 
   private streamQuery(
@@ -288,6 +359,7 @@ export class DeepWikiBackend implements WikiBackend {
     onEvent: (e: AskEvent) => void,
     signal: AbortSignal,
     timeoutMs: number,
+    mode: DeepWikiMode,
   ): Promise<Record<string, unknown>[]> {
     return new Promise<Record<string, unknown>[]>((resolve, reject) => {
       if (signal.aborted) {
@@ -306,6 +378,9 @@ export class DeepWikiBackend implements WikiBackend {
 
       const events: Record<string, unknown>[] = [];
       let refCount = 0;
+      let inThoughts = false;
+      let codemapStatusSent = false;
+      const emitChunks = mode !== 'codemap';
       let settled = false;
       let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -383,11 +458,23 @@ export class DeepWikiBackend implements WikiBackend {
           return;
         }
         events.push(ev);
-        if (kind === 'chunk') {
-          onEvent({ type: 'chunk', text: typeof ev.data === 'string' ? ev.data : '' });
+        if (kind === 'thoughts_start') {
+          inThoughts = true;
+        } else if (kind === 'thoughts_end') {
+          inThoughts = false;
+        } else if (kind === 'chunk') {
+          const text = typeof ev.data === 'string' ? ev.data : '';
+          if (inThoughts) {
+            onEvent({ type: 'reasoning', text });
+          } else if (emitChunks) {
+            onEvent({ type: 'chunk', text });
+          } else if (!codemapStatusSent) {
+            codemapStatusSent = true;
+            onEvent({ type: 'status', text: '正在生成代码地图…' });
+          }
         } else if (kind === 'reference') {
           refCount += 1;
-          onEvent({ type: 'chunk', text: `[${refCount}]` });
+          if (emitChunks) onEvent({ type: 'chunk', text: `[${refCount}]` });
         }
       });
     });

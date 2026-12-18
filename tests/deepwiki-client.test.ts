@@ -175,7 +175,7 @@ describe('DeepWikiBackend.ask', () => {
 
     expect(postedUrl).toBe('https://api.devin.ai/ada/query');
     expect(postedBody).toMatchObject({
-      engine_id: 'multihop_faster',
+      engine_id: 'multihop_mcp',
       user_query: 'what is this?',
       keywords: [],
       repo_names: ['o/r'],
@@ -410,7 +410,7 @@ describe('DeepWikiBackend.ask', () => {
       () => {},
       new AbortController().signal,
     );
-    expect(postedBody.engine_id).toBe('agent');
+    expect(postedBody.engine_id).toBe('omni');
     expect(ans.body).toBe('deep-ok');
   });
 

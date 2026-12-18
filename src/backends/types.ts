@@ -13,7 +13,7 @@ export type AskEvent =
   | { type: 'reasoning'; text: string }
   | { type: 'status'; text: string };
 export interface AskedAnswer {
-  body: string; summary?: string; references: Reference[]; sources: SourceFile[];
+  body: string; summary?: string; reasoning?: string; references: Reference[]; sources: SourceFile[];
   stats?: Record<string, number>; thread: ThreadState;
 }
 export interface RepoHit { repo: string; language?: string; stars?: number; description?: string; }

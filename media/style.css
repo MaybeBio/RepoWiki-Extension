@@ -276,8 +276,16 @@ body {
 .selector-row {
   display: flex;
   align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.selector-group {
+  display: flex;
+  align-items: center;
   gap: 6px;
   min-width: 0;
+  flex: 1 1 0;
 }
 
 .selector-label {
@@ -633,6 +641,49 @@ textarea:focus {
   padding: 0;
   background: transparent;
   white-space: pre;
+}
+
+.code-block {
+  margin: 0.6em 0;
+  border: 1px solid var(--vscode-panel-border, transparent);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.code-block pre {
+  margin: 0;
+  border: none;
+  border-radius: 0;
+}
+
+.code-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 3px 8px;
+  font-size: 0.8em;
+  color: var(--vscode-descriptionForeground);
+  background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
+  border-bottom: 1px solid var(--vscode-panel-border, transparent);
+}
+
+.code-lang {
+  text-transform: lowercase;
+}
+
+.copy-btn {
+  border: none;
+  background: transparent;
+  color: var(--vscode-textLink-foreground);
+  font: inherit;
+  font-size: 0.9em;
+  cursor: pointer;
+  padding: 1px 6px;
+  border-radius: 3px;
+}
+
+.copy-btn:hover {
+  background: var(--vscode-list-hoverBackground);
 }
 
 .markdown-body a {
