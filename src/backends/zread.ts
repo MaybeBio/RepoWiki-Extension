@@ -11,6 +11,9 @@ import {
 import { buildPrompt } from './prompt';
 import type { AskedAnswer, AskEvent, AskRequest, RepoHit, WikiBackend } from './types';
 
+/** The server rejected the chat model (e.g. a retired model id). */
+class ModelRejectedError extends BackendError {}
+
 export interface ZreadSseHandlers {
   onChunk?: (text: string) => void;
   onReasoning?: (text: string) => void;
@@ -103,6 +106,7 @@ export interface ZreadDeps {
 }
 
 const DEFAULT_BASE = 'https://zread.ai';
+const DEFAULT_MODEL = 'glm-5.3-flash';
 const USER_AGENT =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 ' +
   '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -188,6 +192,7 @@ export class ZreadBackend implements WikiBackend {
   private readonly fetchImpl: typeof fetch;
   private readonly retries: number;
   private readonly delay: (ms: number, signal?: AbortSignal) => Promise<void>;
+  private detectedModel: string | undefined;
 
   /**
    * Per-repo metadata cache (repoId/wikiId/pageId) so follow-up turns can build
@@ -246,31 +251,81 @@ export class ZreadBackend implements WikiBackend {
     }
 
     const query = buildPrompt(req.question, req.context);
-    const payload = {
-      parent_message_id: req.thread.parentMessageId ?? '',
-      query,
-      context: {
-        wiki: { page_id: cache.pageId, wiki_id: cache.wikiId },
-        repo: { repo_id: cache.repoId },
-      },
-      model: req.model,
-    };
-    const headers = this.headers(req.lang, req.token, {
-      Accept: 'text/event-stream',
-      'content-type': 'application/json',
-    });
+    let model = await this.resolveModel(req.model, req.token, signal);
+    let modelRetried = false;
+    for (;;) {
+      const payload = {
+        parent_message_id: req.thread.parentMessageId ?? '',
+        query,
+        context: {
+          wiki: { page_id: cache.pageId, wiki_id: cache.wikiId },
+          repo: { repo_id: cache.repoId },
+        },
+        model,
+      };
+      const headers = this.headers(req.lang, req.token, {
+        Accept: 'text/event-stream',
+        'content-type': 'application/json',
+      });
 
-    const { text, messageId } = await this.sendMessage(talkId, payload, headers, onEvent, signal);
+      try {
+        const { text, messageId } = await this.sendMessage(
+          talkId, payload, headers, onEvent, signal,
+        );
+        return {
+          body: text,
+          references: [],
+          sources: [],
+          thread: {
+            talkId,
+            parentMessageId: messageId || req.thread.parentMessageId,
+          },
+        };
+      } catch (err) {
+        // A rejected model (the server retired it) → re-detect once and retry.
+        if (
+          !modelRetried &&
+          !(req.model && req.model.trim()) &&
+          err instanceof ModelRejectedError
+        ) {
+          modelRetried = true;
+          this.detectedModel = undefined;
+          model = await this.resolveModel(req.model, req.token, signal);
+          continue;
+        }
+        throw err;
+      }
+    }
+  }
 
-    return {
-      body: text,
-      references: [],
-      sources: [],
-      thread: {
-        talkId,
-        parentMessageId: messageId || req.thread.parentMessageId,
-      },
-    };
+  /** Resolve the chat model, auto-detecting from /chat/model when unset. */
+  private async resolveModel(
+    configured: string | undefined,
+    token: string,
+    signal: AbortSignal,
+  ): Promise<string> {
+    if (configured && configured.trim()) return configured.trim();
+    if (this.detectedModel) return this.detectedModel;
+    try {
+      const data = await this.requestJson('GET', '/api/v1/chat/model', {
+        auth: token,
+        signal,
+      });
+      const models = Array.isArray(data) ? data : [];
+      for (const entry of models) {
+        if (entry && typeof entry === 'object') {
+          const id = (entry as Record<string, unknown>).id;
+          if (typeof id === 'string' && id) {
+            this.detectedModel = id;
+            return id;
+          }
+        }
+      }
+    } catch {
+      // fall through to the default below
+    }
+    this.detectedModel = DEFAULT_MODEL;
+    return this.detectedModel;
   }
 
   private async resolveMeta(req: AskRequest, signal: AbortSignal): Promise<MetaCache> {
@@ -402,6 +457,15 @@ export class ZreadBackend implements WikiBackend {
         throw new BackendError(
           `Zread returned HTTP ${resp.status} for ${url}${this.detailSuffix(text)}`,
         );
+      }
+
+      // A JSON body instead of an SSE stream is an error (e.g. a retired model
+      // returns {"code":1004,"msg":"no permission"}); surface it rather than
+      // silently returning an empty answer.
+      const contentType = resp.headers.get('content-type') ?? '';
+      if (!contentType.includes('text/event-stream')) {
+        const text = await this.readText(resp, signal);
+        throw this.nonSseError(text);
       }
 
       try {
@@ -570,6 +634,27 @@ export class ZreadBackend implements WikiBackend {
     }
     const trimmed = text.trim();
     return trimmed ? `: ${trimmed.slice(0, 500)}` : '';
+  }
+
+  /** Turn a non-SSE JSON body into a descriptive error (model vs. generic). */
+  private nonSseError(text: string): BackendError {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      parsed = undefined;
+    }
+    if (parsed && typeof parsed === 'object') {
+      const record = parsed as Record<string, unknown>;
+      const code = record.code;
+      const msg = typeof record.msg === 'string' && record.msg.trim() ? record.msg.trim() : 'unknown';
+      if (code !== undefined && code !== 0 && code !== null) {
+        const err = new ModelRejectedError(`Zread API error (code ${code}): ${msg}`);
+        return err;
+      }
+    }
+    const trimmed = text.trim();
+    return new BackendError(`Zread returned a non-SSE response: ${trimmed.slice(0, 500)}`);
   }
 
   private unwrap(text: string): unknown {

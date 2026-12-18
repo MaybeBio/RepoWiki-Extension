@@ -14,7 +14,7 @@ import { buildHtml } from './html';
 const BOOTSTRAP_KEY = 'repowiki.codewikiBootstrap';
 const TOKEN_KEY = 'repowiki.zreadToken';
 const SETTINGS_QUERY = '@ext:repowiki.repowiki-chat';
-const DEFAULT_ZREAD_MODEL = 'glm-5.3-flash';
+const DEFAULT_ZREAD_MODEL = '';
 const DEFAULT_ZREAD_LANG = 'en';
 
 export interface RepoWikiViewProviderDeps {

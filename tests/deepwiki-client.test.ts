@@ -176,10 +176,10 @@ describe('DeepWikiBackend.ask', () => {
     expect(postedUrl).toBe('https://api.devin.ai/ada/query');
     expect(postedBody).toMatchObject({
       engine_id: 'multihop_mcp',
-      user_query: 'what is this?',
+      user_query: 'some context\n\nwhat is this?',
       keywords: [],
       repo_names: ['o/r'],
-      additional_context: 'some context',
+      additional_context: '',
       query_id: 'q1',
       use_notes: false,
       attached_context: [],

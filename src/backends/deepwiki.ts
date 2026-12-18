@@ -304,12 +304,18 @@ export class DeepWikiBackend implements WikiBackend {
     const qid = req.thread.queryId ?? this.newId();
     req.thread.queryId = qid;
     const mode = req.mode ?? 'fast';
+    // Bake attachment context into the question itself — the reverse API's
+    // `additional_context` field is no longer honored by the new engines, so
+    // relying on it alone silently drops the user's attachments.
+    const userQuery = req.context && req.context.trim()
+      ? `${req.context.trim()}\n\n${req.question}`
+      : req.question;
     const payload = {
       engine_id: ENGINE_MAP[mode],
-      user_query: req.question,
+      user_query: userQuery,
       keywords: [],
       repo_names: [req.repo],
-      additional_context: req.context,
+      additional_context: '',
       query_id: qid,
       use_notes: false,
       attached_context: [],

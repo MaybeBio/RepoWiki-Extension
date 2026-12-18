@@ -2,7 +2,7 @@
   "name": "repowiki-chat",
   "displayName": "RepoWiki Chat",
   "description": "Chat with DeepWiki, CodeWiki, and Zread wiki backends about any public GitHub repository.",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "publisher": "repowiki",
   "repository": {
     "type": "git",
@@ -56,8 +56,8 @@
       "properties": {
         "repowiki.zreadModel": {
           "type": "string",
-          "default": "glm-5.3-flash",
-          "description": "Model used by the Zread backend."
+          "default": "",
+          "description": "Model used by the Zread backend. Leave empty to auto-detect from zread.ai."
         },
         "repowiki.zreadLang": {
           "type": "string",

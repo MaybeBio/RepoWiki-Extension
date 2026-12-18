@@ -414,4 +414,60 @@ describe('ZreadBackend', () => {
     expect(messageCalls - messageCallsSoFar).toBe(1);
     expect((fetchMock as unknown as ReturnType<typeof vi.fn>).mock.calls).toHaveLength(1);
   });
+
+  it('surfaces a non-SSE JSON error body instead of an empty answer', async () => {
+    const fetchMock = makeFetch((url, init) => {
+      if (url.includes('/api/v1/repo/github/')) {
+        return jsonResponse({ code: 0, data: { repo_id: 'r1', wiki_id: 'w1' } });
+      }
+      if (url.includes('/api/v1/wiki/')) {
+        return jsonResponse({ code: 0, data: { pages: [{ page_id: 'p1', order: 1 }] } });
+      }
+      if (init?.method === 'POST' && url.endsWith('/api/v1/talk')) {
+        return jsonResponse({ code: 0, data: { talk_id: 't1' } });
+      }
+      if (init?.method === 'POST' && url.includes('/api/v1/talk/') && url.endsWith('/message')) {
+        return jsonResponse({ code: 1004, msg: 'no permission' });
+      }
+      throw new Error(`unexpected fetch ${url}`);
+    });
+
+    const backend = makeBackend(fetchMock);
+    const err = await rejectionOf(
+      backend.ask(req({ thread: { talkId: 't1' } }), () => {}, new AbortController().signal),
+    );
+    expect((err as Error).message).toContain('code 1004');
+  });
+
+  it('auto-detects the model when none is configured', async () => {
+    let messageModel = '';
+    const fetchMock = makeFetch((url, init) => {
+      if (url.includes('/api/v1/chat/model')) {
+        return jsonResponse({ code: 0, data: [{ id: 'glm-5.3-flash' }] });
+      }
+      if (url.includes('/api/v1/repo/github/')) {
+        return jsonResponse({ code: 0, data: { repo_id: 'r1', wiki_id: 'w1' } });
+      }
+      if (url.includes('/api/v1/wiki/')) {
+        return jsonResponse({ code: 0, data: { pages: [{ page_id: 'p1', order: 1 }] } });
+      }
+      if (init?.method === 'POST' && url.endsWith('/api/v1/talk')) {
+        return jsonResponse({ code: 0, data: { talk_id: 't1' } });
+      }
+      if (init?.method === 'POST' && url.includes('/api/v1/talk/') && url.endsWith('/message')) {
+        messageModel = postedBody(init).model as string;
+        return sseResponse(ANSWER_SSE);
+      }
+      throw new Error(`unexpected fetch ${url}`);
+    });
+
+    const backend = makeBackend(fetchMock);
+    const answer = await backend.ask(
+      req({ model: '', thread: { talkId: 't1' } }),
+      () => {},
+      new AbortController().signal,
+    );
+    expect(messageModel).toBe('glm-5.3-flash');
+    expect(answer.body).toBe('hi');
+  });
 });
