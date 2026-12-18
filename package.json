@@ -2,7 +2,7 @@
   "name": "repowiki-chat",
   "displayName": "RepoWiki Chat",
   "description": "Chat with DeepWiki, CodeWiki, and Zread wiki backends about any public GitHub repository.",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "publisher": "repowiki",
   "repository": {
     "type": "git",
@@ -62,8 +62,71 @@
         "repowiki.zreadLang": {
           "type": "string",
           "default": "en",
-          "enum": ["en", "zh"],
+          "enum": [
+            "en",
+            "zh"
+          ],
           "description": "Answer language used by the Zread backend."
+        },
+        "repowiki.defaultBackend": {
+          "type": "string",
+          "default": "deepwiki",
+          "enum": [
+            "deepwiki",
+            "codewiki",
+            "zread"
+          ],
+          "description": "Backend selected by default in a new conversation."
+        },
+        "repowiki.defaultMode": {
+          "type": "string",
+          "default": "fast",
+          "enum": [
+            "fast",
+            "deep",
+            "codemap"
+          ],
+          "description": "DeepWiki mode selected by default in a new conversation."
+        },
+        "repowiki.fastTimeoutSeconds": {
+          "type": "number",
+          "default": 120,
+          "description": "Timeout in seconds for DeepWiki Fast mode."
+        },
+        "repowiki.deepTimeoutSeconds": {
+          "type": "number",
+          "default": 300,
+          "description": "Timeout in seconds for DeepWiki Deep mode."
+        },
+        "repowiki.codemapTimeoutSeconds": {
+          "type": "number",
+          "default": 300,
+          "description": "Timeout in seconds for DeepWiki Codemap mode."
+        },
+        "repowiki.zreadTimeoutSeconds": {
+          "type": "number",
+          "default": 300,
+          "description": "Timeout in seconds for Zread answers."
+        },
+        "repowiki.historyMaxTurns": {
+          "type": "number",
+          "default": 4,
+          "description": "Maximum number of previous turns sent as context when a new backend thread starts."
+        },
+        "repowiki.historyMaxChars": {
+          "type": "number",
+          "default": 8000,
+          "description": "Maximum characters of previous turns sent as context."
+        },
+        "repowiki.maxAttachmentChars": {
+          "type": "number",
+          "default": 30000,
+          "description": "Maximum characters kept per attachment."
+        },
+        "repowiki.maxTotalAttachmentChars": {
+          "type": "number",
+          "default": 100000,
+          "description": "Maximum total characters across all attachments."
         }
       }
     }

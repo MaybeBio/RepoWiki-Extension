@@ -7,6 +7,7 @@ export interface HistoryTurn { question: string; answer: string; }
 export interface AskRequest {
   repo: string; question: string; mode?: DeepWikiMode; context: string;
   history: HistoryTurn[]; thread: ThreadState; lang: string; model: string; token?: string;
+  timeoutMs?: number; historyMaxTurns?: number; historyMaxChars?: number;
 }
 export type AskEvent =
   | { type: 'chunk'; text: string }

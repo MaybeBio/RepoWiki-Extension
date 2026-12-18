@@ -52,11 +52,16 @@ export function formatHistory(history: HistoryTurn[], maxTurns = 4, maxChars = 8
  * Combine project context and local history ahead of the user's question.
  * Returns the question untouched when there is no context or history.
  */
-export function buildPrompt(question: string, context: string, history: HistoryTurn[] = []): string {
+export function buildPrompt(
+  question: string,
+  context: string,
+  history: HistoryTurn[] = [],
+  opts?: { maxTurns?: number; maxChars?: number },
+): string {
   const sections: string[] = [];
   const trimmedContext = context.trim();
   if (trimmedContext) sections.push(trimmedContext);
-  const historyBlock = formatHistory(history).trim();
+  const historyBlock = formatHistory(history, opts?.maxTurns, opts?.maxChars).trim();
   if (historyBlock) sections.push(historyBlock);
   if (sections.length === 0) return question;
   return `${sections.join('\n\n')}\n\n${QUESTION_HEADER}\n${question}`;

@@ -35,8 +35,18 @@ The token is stored in VS Code SecretStorage.
 
 | Setting | Default | Description |
 |---|---|---|
+| `repowiki.defaultBackend` | `deepwiki` | Backend preselected in a new conversation |
+| `repowiki.defaultMode` | `fast` | DeepWiki mode preselected in a new conversation |
 | `repowiki.zreadModel` | empty (auto-detect) | Zread model; empty uses the model advertised by zread.ai |
 | `repowiki.zreadLang` | `en` | Zread answer language |
+| `repowiki.fastTimeoutSeconds` | `120` | Timeout for DeepWiki Fast mode |
+| `repowiki.deepTimeoutSeconds` | `300` | Timeout for DeepWiki Deep mode |
+| `repowiki.codemapTimeoutSeconds` | `300` | Timeout for DeepWiki Codemap mode |
+| `repowiki.zreadTimeoutSeconds` | `300` | Timeout for Zread answers |
+| `repowiki.historyMaxTurns` | `4` | Previous turns carried over when starting a new backend thread |
+| `repowiki.historyMaxChars` | `8000` | Max characters of carried-over history |
+| `repowiki.maxAttachmentChars` | `30000` | Max characters per attachment |
+| `repowiki.maxTotalAttachmentChars` | `100000` | Max total attachment characters |
 
 ## Commands
 

@@ -35,8 +35,18 @@ Token 存于 VS Code 的 SecretStorage。
 
 | 设置 | 默认 | 说明 |
 |---|---|---|
+| `repowiki.defaultBackend` | `deepwiki` | 新对话默认后端 |
+| `repowiki.defaultMode` | `fast` | 新对话默认 DeepWiki 模式 |
 | `repowiki.zreadModel` | 空（自动探测） | Zread 模型；留空则使用 zread.ai 当前提供的模型 |
 | `repowiki.zreadLang` | `en` | Zread 回答语言 |
+| `repowiki.fastTimeoutSeconds` | `120` | DeepWiki Fast 超时（秒） |
+| `repowiki.deepTimeoutSeconds` | `300` | DeepWiki Deep 超时（秒） |
+| `repowiki.codemapTimeoutSeconds` | `300` | DeepWiki Codemap 超时（秒） |
+| `repowiki.zreadTimeoutSeconds` | `300` | Zread 回答超时（秒） |
+| `repowiki.historyMaxTurns` | `4` | 切换后端/模式后携带的历史轮数 |
+| `repowiki.historyMaxChars` | `8000` | 携带历史的最大字符数 |
+| `repowiki.maxAttachmentChars` | `30000` | 单个附件最大字符数 |
+| `repowiki.maxTotalAttachmentChars` | `100000` | 附件总字符上限 |
 
 ## 命令
 

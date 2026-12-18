@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import * as vscode from 'vscode';
 import { VscodeAttachmentProvider } from '../attachments/collect';
 import { CodeWikiBackend } from '../backends/codewiki';
+import type { BackendId, DeepWikiMode } from '../backends/types';
 import type { BootstrapRecord, BootstrapStore } from '../backends/codewiki';
 import { DeepWikiBackend } from '../backends/deepwiki';
 import { ZreadBackend } from '../backends/zread';
@@ -176,6 +177,39 @@ export class RepoWikiViewProvider implements vscode.WebviewViewProvider {
           vscode.workspace
             .getConfiguration('repowiki')
             .get<string>('zreadLang', DEFAULT_ZREAD_LANG),
+        getDefaultBackend: () =>
+          vscode.workspace
+            .getConfiguration('repowiki')
+            .get<BackendId>('defaultBackend', 'deepwiki'),
+        getDefaultMode: () =>
+          vscode.workspace
+            .getConfiguration('repowiki')
+            .get<DeepWikiMode>('defaultMode', 'fast'),
+        getTimeoutMs: (backend: BackendId, mode: DeepWikiMode) => {
+          const cfg = vscode.workspace.getConfiguration('repowiki');
+          if (backend === 'zread') {
+            return cfg.get<number>('zreadTimeoutSeconds', 300) * 1000;
+          }
+          if (backend === 'deepwiki') {
+            if (mode === 'deep') return cfg.get<number>('deepTimeoutSeconds', 300) * 1000;
+            if (mode === 'codemap') return cfg.get<number>('codemapTimeoutSeconds', 300) * 1000;
+          }
+          return cfg.get<number>('fastTimeoutSeconds', 120) * 1000;
+        },
+        getHistoryLimits: () => {
+          const cfg = vscode.workspace.getConfiguration('repowiki');
+          return {
+            maxTurns: cfg.get<number>('historyMaxTurns', 4),
+            maxChars: cfg.get<number>('historyMaxChars', 8000),
+          };
+        },
+        getAttachmentLimits: () => {
+          const cfg = vscode.workspace.getConfiguration('repowiki');
+          return {
+            maxChars: cfg.get<number>('maxAttachmentChars', 30000),
+            totalChars: cfg.get<number>('maxTotalAttachmentChars', 100000),
+          };
+        },
       },
       post: (msg) => {
         if (this.view) {

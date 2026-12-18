@@ -547,17 +547,20 @@ describe('ChatController core', () => {
     const activeIndex = h.posts.findIndex((p) => p.type === 'activeChanged');
     expect(activeIndex).toBeGreaterThan(upsertIndex);
 
-    // A send that switches config on a non-empty conversation also creates + activates.
+    // A send that switches config on a non-empty conversation keeps the
+    // conversation (carrying history over) and resets the old thread.
     const second = makeHarness();
     const nonEmpty = second.store.create({ backend: 'deepwiki', mode: 'fast', repo: 'a/b' });
+    second.store.setThread(nonEmpty.id, { queryId: 'old' });
     second.store.addMessage(nonEmpty.id, { id: 'u1', role: 'user', text: 'old', createdAt: 1 });
     second.backends.zread.nextAsk((call) => call.resolve(answer({ body: 'ok' })));
     await second.controller.handleMessage(
       send(nonEmpty.id, 'new q', { backend: 'zread', mode: 'deep', repo: 'x/y' }),
     );
     const active = second.store.getActive()!;
-    expect(active.id).not.toBe(nonEmpty.id);
-    expect(second.posts).toContainEqual({ type: 'activeChanged', activeId: active.id });
+    expect(active.id).toBe(nonEmpty.id);
+    expect(active).toMatchObject({ backend: 'zread', mode: 'deep', repo: 'x/y', thread: {} });
+    expect(active.messages[0]).toMatchObject({ id: 'u1' });
   });
 
   it('accumulates streamed reasoning into the stored message on done, error and cancel', async () => {
@@ -740,9 +743,10 @@ describe('ChatController core', () => {
     });
   });
 
-  it('setConfig creates new conversation when non-empty and updates in place when empty', async () => {
+  it('setConfig updates conversation in place and carries message history', async () => {
     const h = makeHarness();
     const conv = h.store.create({ backend: 'deepwiki', mode: 'fast', repo: 'a/b' });
+    h.store.setThread(conv.id, { queryId: 'old' });
     h.store.addMessage(conv.id, { id: 'u1', role: 'user', text: 'previous', createdAt: 1 });
 
     await h.controller.handleMessage({
@@ -752,16 +756,15 @@ describe('ChatController core', () => {
       repo: 'https://github.com/x/y',
     });
 
-    expect(h.store.conversations).toHaveLength(2);
-    const created = h.store.getActive()!;
-    expect(created.id).not.toBe(conv.id);
-    expect(created).toMatchObject({ backend: 'deepwiki', mode: 'deep', repo: 'x/y' });
-    expect(h.store.get(conv.id)).toMatchObject({ mode: 'fast', repo: 'a/b' });
+    expect(h.store.conversations).toHaveLength(1);
+    const updated = h.store.get(conv.id)!;
+    expect(updated).toMatchObject({ backend: 'deepwiki', mode: 'deep', repo: 'x/y', thread: {} });
+    expect(updated.messages).toHaveLength(1);
     expect(h.posts).toContainEqual({
       type: 'conversationUpsert',
-      conversation: expect.objectContaining({ id: created.id, mode: 'deep', repo: 'x/y' }),
+      conversation: expect.objectContaining({ id: conv.id, mode: 'deep', repo: 'x/y' }),
     });
-    expect(h.posts).toContainEqual({ type: 'activeChanged', activeId: created.id });
+    expect(h.posts.some((p) => p.type === 'activeChanged')).toBe(false);
 
     const emptyHarness = makeHarness();
     const empty = emptyHarness.store.create({ backend: 'deepwiki', mode: 'fast', repo: 'a/b' });
@@ -797,7 +800,7 @@ describe('ChatController core', () => {
     });
   });
 
-  it('send updates empty conversation in place and creates new one when non-empty config differs', async () => {
+  it('send updates config in place and carries earlier history to the new backend', async () => {
     const h = makeHarness();
     const empty = h.store.create({ backend: 'deepwiki', mode: 'fast', repo: 'a/b' });
     h.backends.zread.nextAsk((call) => call.resolve(answer({ body: 'ok' })));
@@ -810,19 +813,23 @@ describe('ChatController core', () => {
     const second = makeHarness();
     const nonEmpty = second.store.create({ backend: 'deepwiki', mode: 'fast', repo: 'a/b' });
     second.store.addMessage(nonEmpty.id, { id: 'u1', role: 'user', text: 'old', createdAt: 1 });
+    second.store.addMessage(nonEmpty.id, {
+      id: 'a1', role: 'assistant', body: 'old answer', references: [],
+      status: 'done', createdAt: 2,
+    });
+    second.store.setThread(nonEmpty.id, { queryId: 'q-old' });
     second.backends.zread.nextAsk((call) => call.resolve(answer({ body: 'ok' })));
     await second.controller.handleMessage(
       send(nonEmpty.id, 'q', { backend: 'zread', mode: 'deep', repo: 'x/y' }),
     );
-    expect(second.store.conversations).toHaveLength(2);
+    expect(second.store.conversations).toHaveLength(1);
     const active = second.store.getActive()!;
-    expect(active.id).not.toBe(nonEmpty.id);
-    expect(active).toMatchObject({ backend: 'zread', mode: 'deep', repo: 'x/y' });
-    expect(second.store.get(nonEmpty.id)).toMatchObject({
-      backend: 'deepwiki',
-      mode: 'fast',
-      repo: 'a/b',
-    });
+    expect(active.id).toBe(nonEmpty.id);
+    expect(active).toMatchObject({ backend: 'zread', mode: 'deep', repo: 'x/y', thread: {} });
+    expect(active.messages).toHaveLength(4); // old user+assistant preserved, new turn added
+    const call = second.backends.zread.calls[0];
+    expect(call.req.history).toEqual([{ question: 'old', answer: 'old answer' }]);
+    expect(call.req.thread).toEqual({});
     expect(second.posts).toContainEqual({
       type: 'conversationUpsert',
       conversation: expect.objectContaining({ id: active.id, backend: 'zread', mode: 'deep' }),

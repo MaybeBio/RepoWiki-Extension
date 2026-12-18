@@ -547,7 +547,10 @@ function buildMessageElement(message: Message): HTMLElement {
   bubble.appendChild(markdownEl);
 
   if (isStreaming) {
-    bubble.appendChild(el('span', 'streaming-caret', '▍'));
+    const wave = el('span', 'streaming-wave');
+    wave.setAttribute('aria-label', 'Thinking');
+    for (let i = 0; i < 3; i++) wave.appendChild(el('i'));
+    bubble.appendChild(wave);
     const statusText = streamStatuses.get(message.id);
     if (statusText) {
       bubble.appendChild(el('div', 'stream-status', statusText));
@@ -916,8 +919,8 @@ function handleHydrate(msg: Extract<HostToWebview, { type: 'hydrate' }>): void {
   state.zreadTokenSet = msg.zreadTokenSet;
   state.streaming.clear();
   streamStatuses.clear();
-  state.backend = 'deepwiki';
-  state.mode = 'fast';
+  state.backend = msg.defaultBackend ?? 'deepwiki';
+  state.mode = msg.defaultMode ?? 'fast';
   state.repo = null;
   state.repoInput = '';
   state.repoError = undefined;

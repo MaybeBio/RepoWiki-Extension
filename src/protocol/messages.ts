@@ -21,7 +21,7 @@ export type WebviewToHost =
   | { type: 'retry'; conversationId: string; messageId: string };
 
 export type HostToWebview =
-  | { type: 'hydrate'; conversations: Conversation[]; activeId: string | null; zreadTokenSet: boolean }
+  | { type: 'hydrate'; conversations: Conversation[]; activeId: string | null; zreadTokenSet: boolean; defaultBackend?: BackendId; defaultMode?: DeepWikiMode }
   | { type: 'conversationUpsert'; conversation: Conversation }
   | { type: 'conversationDeleted'; id: string; activeId: string | null }
   | { type: 'activeChanged'; activeId: string | null }

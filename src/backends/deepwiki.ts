@@ -7,6 +7,7 @@ import {
   ThreadMissingError,
   TimeoutError,
 } from './errors';
+import { buildPrompt } from './prompt';
 import type {
   AskedAnswer,
   AskEvent,
@@ -301,15 +302,19 @@ export class DeepWikiBackend implements WikiBackend {
   ): Promise<AskedAnswer> {
     if (signal.aborted) throw new CancelledError('cancelled');
 
+    const hasThread = Boolean(req.thread.queryId);
     const qid = req.thread.queryId ?? this.newId();
     req.thread.queryId = qid;
     const mode = req.mode ?? 'fast';
-    // Bake attachment context into the question itself — the reverse API's
-    // `additional_context` field is no longer honored by the new engines, so
-    // relying on it alone silently drops the user's attachments.
-    const userQuery = req.context && req.context.trim()
-      ? `${req.context.trim()}\n\n${req.question}`
-      : req.question;
+    // Bake attachment context (and history when starting a fresh thread, e.g.
+    // after switching backend/mode) into the question itself — the reverse
+    // API's `additional_context` field is no longer honored by the new engines.
+    const userQuery = buildPrompt(
+      req.question,
+      req.context,
+      hasThread ? [] : req.history,
+      { maxTurns: req.historyMaxTurns, maxChars: req.historyMaxChars },
+    );
     const payload = {
       engine_id: ENGINE_MAP[mode],
       user_query: userQuery,
@@ -338,14 +343,15 @@ export class DeepWikiBackend implements WikiBackend {
       throw new BackendError(message);
     }
 
-    const timeoutMs = mode === 'deep' ? this.deepTimeoutMs : this.timeoutMs;
+    // Deep and codemap engines are long-running; give them the longer budget.
+    const timeoutMs = req.timeoutMs ?? (mode === 'fast' ? this.timeoutMs : this.deepTimeoutMs);
     try {
       const events = await this.streamQuery(qid, onEvent, signal, timeoutMs, mode);
       return this.finalizeAnswer(parseResponse({ response: events }, qid), mode);
     } catch (err) {
       if (err instanceof CancelledError) throw err;
       if (err instanceof StreamFallback) {
-        const answer = await this.pollQuery(qid, mode === 'deep', signal);
+        const answer = await this.pollQuery(qid, timeoutMs, signal);
         return this.finalizeAnswer(answer, mode);
       }
       throw err;
@@ -488,10 +494,9 @@ export class DeepWikiBackend implements WikiBackend {
 
   private async pollQuery(
     qid: string,
-    deep: boolean,
+    timeoutMs: number,
     signal: AbortSignal,
   ): Promise<AskedAnswer> {
-    const timeoutMs = deep ? this.deepTimeoutMs : this.timeoutMs;
     const deadline = Date.now() + timeoutMs;
 
     for (;;) {

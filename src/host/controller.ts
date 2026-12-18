@@ -53,6 +53,11 @@ export interface AttachmentProvider {
 export interface ControllerConfig {
   getZreadModel(): string;
   getZreadLang(): string;
+  getDefaultBackend?(): BackendId;
+  getDefaultMode?(): DeepWikiMode;
+  getTimeoutMs?(backend: BackendId, mode: DeepWikiMode): number;
+  getHistoryLimits?(): { maxTurns?: number; maxChars?: number };
+  getAttachmentLimits?(): { maxChars?: number; totalChars?: number };
 }
 
 export interface ControllerDeps {
@@ -246,6 +251,8 @@ export class ChatController {
       conversations: clone(this.store.conversations),
       activeId: this.store.activeId,
       zreadTokenSet: Boolean(token),
+      defaultBackend: this.config.getDefaultBackend?.() ?? 'deepwiki',
+      defaultMode: this.config.getDefaultMode?.() ?? 'fast',
     });
   }
 
@@ -303,16 +310,16 @@ export class ChatController {
         conversation.backend !== msg.backend ||
         conversation.mode !== msg.mode ||
         conversation.repo !== repo;
-      if (differs && conversation.messages.length > 0) {
-        conversation = this.store.create({ backend: msg.backend, mode: msg.mode, repo });
-        needsUpsert = true;
-        created = true;
-      } else if (differs) {
+      if (differs) {
+        // Keep the same conversation so earlier turns stay in view and are
+        // passed as history to the new backend/mode; the old server-side
+        // thread is no longer valid after a switch, so reset it.
         this.store.setConfig(conversation.id, {
           backend: msg.backend,
           mode: msg.mode,
           repo,
         });
+        this.store.setThread(conversation.id, {});
         needsUpsert = true;
       }
     }
@@ -329,7 +336,7 @@ export class ChatController {
     const priorHasUser = priorMessages.some((m) => m.role === 'user');
     const thread = { ...conversation.thread };
 
-    const pendingForSend = applyLimits(this.pendingAttachments);
+    const pendingForSend = applyLimits(this.pendingAttachments, this.config.getAttachmentLimits?.());
     const sentAttachmentIds = pendingForSend.map((item) => item.id);
     const storedAttachments: StoredAttachment[] = pendingForSend.map(
       ({ kind, label, content }) => ({ kind, label, content }),
@@ -400,6 +407,7 @@ export class ChatController {
       this.settleCancelled(entry);
       return;
     }
+    const historyLimits = this.config.getHistoryLimits?.() ?? {};
     const request: AskRequest = {
       repo: conversation.repo ?? '',
       question,
@@ -410,6 +418,9 @@ export class ChatController {
       lang: this.config.getZreadLang(),
       model: this.config.getZreadModel(),
       token,
+      timeoutMs: this.config.getTimeoutMs?.(conversation.backend, conversation.mode),
+      historyMaxTurns: historyLimits.maxTurns,
+      historyMaxChars: historyLimits.maxChars,
     };
 
     const backend = this.backends[conversation.backend];
@@ -637,7 +648,7 @@ export class ChatController {
       label: item.label,
       content: item.content,
     }));
-    const limited = applyLimits([...this.pendingAttachments, ...added]);
+    const limited = applyLimits([...this.pendingAttachments, ...added], this.config.getAttachmentLimits?.());
     this.pendingAttachments.splice(0, this.pendingAttachments.length, ...limited);
     this.postAttachments();
   }
@@ -858,10 +869,12 @@ export class ChatController {
       merged.mode !== conversation.mode ||
       merged.repo !== conversation.repo;
 
-    if (differs && conversation.messages.length > 0) {
-      const created = this.store.create(merged);
-      this.postConversationUpsert(created.id);
-      this.post({ type: 'activeChanged', activeId: created.id });
+    if (differs) {
+      // Keep the conversation and its messages so context carries over to the
+      // newly selected backend/mode; drop the now-invalid server thread.
+      this.store.setConfig(conversation.id, merged);
+      this.store.setThread(conversation.id, {});
+      this.postConversationUpsert(conversation.id);
       return;
     }
 

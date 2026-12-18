@@ -7,6 +7,7 @@ import {
   ConnectionError,
   NotIndexedError,
   ThreadMissingError,
+  TimeoutError,
 } from './errors';
 import { buildPrompt } from './prompt';
 import type { AskedAnswer, AskEvent, AskRequest, RepoHit, WikiBackend } from './types';
@@ -103,9 +104,11 @@ export interface ZreadDeps {
   base?: string;
   retries?: number;
   sleep?: (ms: number) => Promise<void>;
+  timeoutMs?: number;
 }
 
 const DEFAULT_BASE = 'https://zread.ai';
+const DEFAULT_TIMEOUT_MS = 300000;
 const DEFAULT_MODEL = 'glm-5.3-flash';
 const USER_AGENT =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 ' +
@@ -192,6 +195,7 @@ export class ZreadBackend implements WikiBackend {
   private readonly fetchImpl: typeof fetch;
   private readonly retries: number;
   private readonly delay: (ms: number, signal?: AbortSignal) => Promise<void>;
+  private readonly timeoutMs: number;
   private detectedModel: string | undefined;
 
   /**
@@ -206,6 +210,7 @@ export class ZreadBackend implements WikiBackend {
     this.fetchImpl = deps.fetch ?? ((input, init) => fetch(input, init));
     this.retries = deps.retries ?? 5;
     this.delay = deps.sleep ?? ((ms, signal) => sleep(ms, signal));
+    this.timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   }
 
   async searchRepos(q: string, signal: AbortSignal): Promise<RepoHit[]> {
@@ -237,6 +242,32 @@ export class ZreadBackend implements WikiBackend {
     onEvent: (e: AskEvent) => void,
     signal: AbortSignal,
   ): Promise<AskedAnswer> {
+    const timeoutMs = req.timeoutMs ?? this.timeoutMs;
+    const inner = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      inner.abort();
+    }, timeoutMs);
+    const onAbort = () => inner.abort();
+    if (signal.aborted) inner.abort();
+    else signal.addEventListener('abort', onAbort, { once: true });
+    try {
+      return await this.askOnce(req, onEvent, inner.signal);
+    } catch (err) {
+      if (timedOut) throw new TimeoutError('timed out waiting for answer');
+      throw err;
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', onAbort);
+    }
+  }
+
+  private async askOnce(
+    req: AskRequest,
+    onEvent: (e: AskEvent) => void,
+    signal: AbortSignal,
+  ): Promise<AskedAnswer> {
     this.throwIfAborted(signal);
     if (!req.token) throw new AuthError(AUTH_MESSAGE);
 
@@ -245,12 +276,18 @@ export class ZreadBackend implements WikiBackend {
       cache = await this.resolveMeta(req, signal);
     }
 
+    const isNewTalk = !req.thread.talkId;
     let talkId = req.thread.talkId;
     if (!talkId) {
       talkId = await this.createTalk(req.lang, req.token, signal);
     }
 
-    const query = buildPrompt(req.question, req.context);
+    const query = buildPrompt(
+      req.question,
+      req.context,
+      isNewTalk ? req.history : [],
+      { maxTurns: req.historyMaxTurns, maxChars: req.historyMaxChars },
+    );
     let model = await this.resolveModel(req.model, req.token, signal);
     let modelRetried = false;
     for (;;) {

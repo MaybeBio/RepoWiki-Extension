@@ -14,15 +14,20 @@ export function truncateContent(content: string, maxChars: number): string {
   return content.slice(0, keep) + TRUNCATION_MARKER;
 }
 
-export function applyLimits(items: PendingAttachment[]): PendingAttachment[] {
+export function applyLimits(
+  items: PendingAttachment[],
+  limits?: { maxChars?: number; totalChars?: number },
+): PendingAttachment[] {
+  const maxChars = limits?.maxChars ?? MAX_ATTACHMENT_CHARS;
+  const totalChars = limits?.totalChars ?? MAX_TOTAL_CHARS;
   const result: PendingAttachment[] = [];
-  let remaining = MAX_TOTAL_CHARS;
+  let remaining = totalChars;
 
   for (const item of items) {
     if (remaining <= 0) {
       break;
     }
-    const budget = Math.min(MAX_ATTACHMENT_CHARS, remaining);
+    const budget = Math.min(maxChars, remaining);
     if (item.content.length > budget && budget < TRUNCATION_MARKER.length) {
       break;
     }
