@@ -123,19 +123,27 @@ export class VscodeAttachmentProvider implements AttachmentProvider {
   }
 
   private async collectFiles(): Promise<{ label: string; content: string }[]> {
-    const files = await this.listFiles();
-    const items = files.map((label) => ({ label }));
-    const picked = await vscode.window.showQuickPick(items, {
-      canPickMany: true,
-      title: 'Select files',
-      placeHolder: 'Search files by name or path (space to narrow further)',
-      matchOnDescription: true,
-      matchOnDetail: true,
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    const picked = await vscode.window.showOpenDialog({
+      canSelectMany: false,
+      openLabel: 'Attach',
+      title: 'Select a file to attach',
+      defaultUri: folder?.uri,
     });
     if (!picked || picked.length === 0) {
       throw new AttachmentError(NO_FILES_MESSAGE);
     }
-    return this.collectPaths(picked.map((item) => item.label));
+    const uri = picked[0];
+    const stat = await vscode.workspace.fs.stat(uri);
+    if (stat.size > MAX_FILE_BYTES) {
+      throw new AttachmentError('File exceeds 512KB');
+    }
+    const bytes = await vscode.workspace.fs.readFile(uri);
+    const inWorkspace = vscode.workspace.getWorkspaceFolder(uri) !== undefined;
+    const label = inWorkspace
+      ? vscode.workspace.asRelativePath(uri, false)
+      : uri.fsPath;
+    return [{ label, content: new TextDecoder('utf-8', { fatal: false }).decode(bytes) }];
   }
 
   private async collectTree(): Promise<{ label: string; content: string }[]> {

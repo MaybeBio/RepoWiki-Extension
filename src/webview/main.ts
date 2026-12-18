@@ -82,7 +82,7 @@ const MODES: { value: DeepWikiMode; label: string }[] = [
 const ATTACH_OPTIONS: { kind: AttachmentKind; label: string }[] = [
   { kind: 'currentFile', label: 'Current file' },
   { kind: 'selection', label: 'Current selection' },
-  { kind: 'files', label: 'Multiple files' },
+  { kind: 'files', label: 'Choose file' },
   { kind: 'tree', label: 'Directory tree' },
   { kind: 'diff', label: 'git diff' },
 ];
@@ -622,6 +622,24 @@ function refreshMessage(conversationId: string, messageId: string): void {
   const existing = findMessageElement(messageId);
   const atBottom =
     messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight < 60;
+
+  const streamingNow =
+    message.role === 'assistant' &&
+    (message.status === 'streaming' || state.streaming.has(message.id));
+  if (existing && streamingNow && message.role === 'assistant') {
+    // Patch in place while streaming so the wave animation keeps running and
+    // we avoid rebuilding the DOM on every chunk.
+    const md = existing.querySelector('.markdown-body');
+    if (md) md.textContent = message.body ?? '';
+    const reasoningBody = existing.querySelector('.reasoning-body');
+    if (reasoningBody) reasoningBody.textContent = message.reasoning ?? '';
+    if (message.reasoning && !existing.querySelector('.reasoning')) {
+      existing.replaceWith(buildMessageElement(message));
+    }
+    if (atBottom) messagesEl.scrollTop = messagesEl.scrollHeight;
+    return;
+  }
+
   const next = buildMessageElement(message);
   if (existing) {
     existing.replaceWith(next);

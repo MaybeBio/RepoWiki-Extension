@@ -40,6 +40,7 @@ export interface HostUi {
   }): Promise<string | undefined>;
   confirm(message: string, confirmLabel: string): Promise<boolean>;
   openExternal(url: string): Promise<void>;
+  openUrl?(url: string): Promise<void>;
   openSettings(): Promise<void>;
   getZreadToken(): Promise<string | undefined>;
   storeZreadToken(value: string): Promise<void>;
@@ -810,7 +811,11 @@ export class ChatController {
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
       return;
     }
-    await this.ui.openExternal(msg.url);
+    if (this.ui.openUrl) {
+      await this.ui.openUrl(msg.url);
+    } else {
+      await this.ui.openExternal(msg.url);
+    }
   }
 
   private async handleOpenSettings(): Promise<void> {

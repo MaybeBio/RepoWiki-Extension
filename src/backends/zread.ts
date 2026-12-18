@@ -282,12 +282,15 @@ export class ZreadBackend implements WikiBackend {
       talkId = await this.createTalk(req.lang, req.token, signal);
     }
 
-    const query = buildPrompt(
+    let query = buildPrompt(
       req.question,
       req.context,
       isNewTalk ? req.history : [],
       { maxTurns: req.historyMaxTurns, maxChars: req.historyMaxChars },
     );
+    if (req.lang === 'zh') {
+      query = `请用简体中文回答。\n\n${query}`;
+    }
     let model = await this.resolveModel(req.model, req.token, signal);
     let modelRetried = false;
     for (;;) {
