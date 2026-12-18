@@ -1,0 +1,89 @@
+{
+  "name": "repowiki-chat",
+  "displayName": "RepoWiki Chat",
+  "description": "Chat with DeepWiki, CodeWiki, and Zread wiki backends about any public GitHub repository.",
+  "version": "0.2.0",
+  "publisher": "repowiki",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onView:repowiki.chatView"
+  ],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "repowiki",
+          "title": "RepoWiki Chat",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "repowiki": [
+        {
+          "type": "webview",
+          "id": "repowiki.chatView",
+          "name": "RepoWiki Chat"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "repowiki.open",
+        "title": "Open",
+        "category": "RepoWiki Chat"
+      },
+      {
+        "command": "repowiki.setZreadToken",
+        "title": "Set Zread Token",
+        "category": "RepoWiki Chat"
+      },
+      {
+        "command": "repowiki.newConversation",
+        "title": "New Conversation",
+        "category": "RepoWiki Chat"
+      }
+    ],
+    "configuration": {
+      "title": "RepoWiki Chat",
+      "properties": {
+        "repowiki.zreadModel": {
+          "type": "string",
+          "default": "glm-5.1",
+          "description": "Model used by the Zread backend."
+        },
+        "repowiki.zreadLang": {
+          "type": "string",
+          "default": "en",
+          "enum": ["en", "zh"],
+          "description": "Answer language used by the Zread backend."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node esbuild.mjs",
+    "watch": "node esbuild.mjs --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "package": "vsce package"
+  },
+  "dependencies": {
+    "dompurify": "^3.2.6",
+    "marked": "^15.0.12",
+    "ws": "^8.18.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.29",
+    "@types/vscode": "^1.90.0",
+    "@types/ws": "^8.18.1",
+    "@vscode/vsce": "^3.5.0",
+    "esbuild": "^0.25.5",
+    "jsdom": "^26.1.0",
+    "typescript": "^5.8.3",
+    "vitest": "^3.2.1"
+  }
+}

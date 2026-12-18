@@ -1,0 +1,9 @@
+export class BackendError extends Error {}
+export class AuthError extends BackendError {}
+export class NotIndexedError extends BackendError {}
+export class ChallengeError extends BackendError {}
+export class ConnectionError extends BackendError {}
+export class TimeoutError extends BackendError {}
+export class CancelledError extends BackendError {}
+export class ThreadMissingError extends BackendError {}
+export class InvalidRepoError extends Error {}

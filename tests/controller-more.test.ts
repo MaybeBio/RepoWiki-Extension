@@ -1,0 +1,535 @@
+import { describe, expect, it } from 'vitest';
+import { ChatController } from '../src/host/controller';
+import type { AttachmentProvider, ControllerConfig, HostUi } from '../src/host/controller';
+import type {
+  AskEvent,
+  AskRequest,
+  AskedAnswer,
+  BackendId,
+  RepoHit,
+  WikiBackend,
+} from '../src/backends/types';
+import { AttachmentError } from '../src/attachments/types';
+import { ConnectionError } from '../src/backends/errors';
+import { buildPrompt } from '../src/backends/prompt';
+import { ConversationStore } from '../src/state/store';
+import type { MementoLike } from '../src/state/store';
+import type { HostToWebview, WebviewToHost } from '../src/protocol/messages';
+import type { PendingAttachment } from '../src/attachments/types';
+
+class MemoryMemento implements MementoLike {
+  saved: unknown = undefined;
+  get<T>(_key: string, defaultValue: T): T {
+    return (this.saved === undefined ? defaultValue : this.saved) as T;
+  }
+  async update(_key: string, value: unknown): Promise<void> {
+    this.saved = value;
+  }
+}
+
+interface AskCall {
+  req: AskRequest;
+  onEvent: (event: AskEvent) => void;
+  signal: AbortSignal;
+  resolve: (answer: AskedAnswer) => void;
+  reject: (error: unknown) => void;
+}
+
+class FakeBackend implements WikiBackend {
+  supportsSearch = false;
+  readonly supportsThread = true;
+  searchRepos?: (q: string, signal: AbortSignal) => Promise<RepoHit[]>;
+  readonly calls: AskCall[] = [];
+  autoCancel = true;
+  private readonly handlers: ((call: AskCall) => void)[] = [];
+
+  constructor(readonly id: BackendId) {}
+
+  nextAsk(handler: (call: AskCall) => void): this {
+    this.handlers.push(handler);
+    return this;
+  }
+
+  ask(
+    req: AskRequest,
+    onEvent: (event: AskEvent) => void,
+    signal: AbortSignal,
+  ): Promise<AskedAnswer> {
+    return new Promise<AskedAnswer>((resolve, reject) => {
+      const call: AskCall = { req, onEvent, signal, resolve, reject };
+      this.calls.push(call);
+      if (this.autoCancel) {
+        signal.addEventListener('abort', () => reject(new ConnectionError('aborted')));
+      }
+      const handler = this.handlers.shift();
+      if (handler) handler(call);
+    });
+  }
+}
+
+class FakeUi implements HostUi {
+  token: string | undefined = 'tok';
+  inputResult: string | undefined = undefined;
+  inputCalls: { prompt: string; password?: boolean; placeHolder?: string; value?: string }[] = [];
+  storedTokens: string[] = [];
+  openExternalCalls: string[] = [];
+  openSettingsCalls = 0;
+  logs: string[] = [];
+  async inputBox(opts: {
+    prompt: string;
+    placeHolder?: string;
+    value?: string;
+    password?: boolean;
+  }): Promise<string | undefined> {
+    this.inputCalls.push(opts);
+    return this.inputResult;
+  }
+  async confirm(): Promise<boolean> {
+    return false;
+  }
+  async openExternal(url: string): Promise<void> {
+    this.openExternalCalls.push(url);
+  }
+  async openSettings(): Promise<void> {
+    this.openSettingsCalls++;
+  }
+  async getZreadToken(): Promise<string | undefined> {
+    return this.token;
+  }
+  async storeZreadToken(value: string): Promise<void> {
+    this.token = value;
+    this.storedTokens.push(value);
+  }
+  log(message: string): void {
+    this.logs.push(message);
+  }
+}
+
+class FakeAttachments implements AttachmentProvider {
+  result: { label: string; content: string }[] = [];
+  error: Error | undefined = undefined;
+  collectedKinds: string[] = [];
+
+  async collect(kind: string): Promise<{ label: string; content: string }[]> {
+    this.collectedKinds.push(kind);
+    if (this.error) throw this.error;
+    return this.result;
+  }
+}
+
+const answer = (overrides: Partial<AskedAnswer> = {}): AskedAnswer => ({
+  body: '',
+  references: [],
+  sources: [],
+  thread: {},
+  ...overrides,
+});
+
+const attachment = (overrides: Partial<PendingAttachment> = {}): PendingAttachment => ({
+  id: 'att1',
+  kind: 'currentFile',
+  label: 'src/a.ts',
+  content: 'const x = 1;',
+  ...overrides,
+});
+
+function makeHarness() {
+  const memento = new MemoryMemento();
+  let storeIds = 0;
+  let messageIds = 0;
+  const store = new ConversationStore(
+    memento,
+    () => 1000,
+    () => 'conv' + ++storeIds,
+  );
+  const backends: Record<BackendId, FakeBackend> = {
+    deepwiki: new FakeBackend('deepwiki'),
+    codewiki: new FakeBackend('codewiki'),
+    zread: new FakeBackend('zread'),
+  };
+  const ui = new FakeUi();
+  const attachments = new FakeAttachments();
+  const config: ControllerConfig = {
+    getZreadModel: () => 'model-x',
+    getZreadLang: () => 'zh',
+  };
+  const posts: HostToWebview[] = [];
+  const controller = new ChatController({
+    store,
+    backends,
+    attachments,
+    ui,
+    config,
+    post: (msg) => posts.push(msg),
+    newId: () => 'm' + ++messageIds,
+  });
+  return { controller, store, memento, backends, ui, attachments, config, posts };
+}
+
+const send = (
+  conversationId: string,
+  text: string,
+  overrides: Partial<Extract<WebviewToHost, { type: 'send' }>> = {},
+): WebviewToHost => ({
+  type: 'send',
+  conversationId,
+  text,
+  backend: 'deepwiki',
+  mode: 'fast',
+  repo: 'a/b',
+  ...overrides,
+});
+
+describe('ChatController search', () => {
+  it('searchRepos returns hits for deepwiki and note for codewiki', async () => {
+    const h = makeHarness();
+    const hit: RepoHit = { repo: 'facebook/react', language: 'JS', stars: 10 };
+    h.backends.deepwiki.supportsSearch = true;
+    h.backends.deepwiki.searchRepos = async () => [hit];
+
+    await h.controller.handleMessage({
+      type: 'searchRepos',
+      requestId: 'r1',
+      backend: 'deepwiki',
+      query: 'react',
+    });
+    const result = h.posts.at(-1);
+    expect(result).toMatchObject({ type: 'searchResults', requestId: 'r1', hits: [hit] });
+    expect(result && result.type === 'searchResults' ? result.note : 'x').toBeUndefined();
+
+    h.posts.length = 0;
+    await h.controller.handleMessage({
+      type: 'searchRepos',
+      requestId: 'r2',
+      backend: 'codewiki',
+      query: 'react',
+    });
+    expect(h.posts.at(-1)).toEqual({
+      type: 'searchResults',
+      requestId: 'r2',
+      hits: [],
+      note: 'CodeWiki 不支持仓库搜索，请手动输入 owner/repo',
+    });
+  });
+
+  it('searchRepos maps thrown errors to note', async () => {
+    const h = makeHarness();
+    h.backends.deepwiki.supportsSearch = true;
+    h.backends.deepwiki.searchRepos = async () => {
+      throw new Error('search exploded');
+    };
+    await h.controller.handleMessage({
+      type: 'searchRepos',
+      requestId: 'r1',
+      backend: 'deepwiki',
+      query: 'react',
+    });
+    expect(h.posts.at(-1)).toEqual({
+      type: 'searchResults',
+      requestId: 'r1',
+      hits: [],
+      note: 'search exploded',
+    });
+  });
+
+  it('searchRepos aborts the previous search', async () => {
+    const h = makeHarness();
+    const signals: AbortSignal[] = [];
+    h.backends.deepwiki.supportsSearch = true;
+    h.backends.deepwiki.searchRepos = (_q, signal) => {
+      signals.push(signal);
+      return new Promise<RepoHit[]>(() => {});
+    };
+    const p1 = h.controller.handleMessage({
+      type: 'searchRepos',
+      requestId: 'r1',
+      backend: 'deepwiki',
+      query: 'one',
+    });
+    const p2 = h.controller.handleMessage({
+      type: 'searchRepos',
+      requestId: 'r2',
+      backend: 'deepwiki',
+      query: 'two',
+    });
+    await Promise.resolve();
+    expect(signals).toHaveLength(2);
+    expect(signals[0].aborted).toBe(true);
+    expect(signals[1].aborted).toBe(false);
+    // Do not leave dangling promises unresolved.
+    await Promise.race([p1, p2, Promise.resolve()]);
+  });
+});
+
+describe('ChatController attachments', () => {
+  it('attach adds limited descriptors and removeAttachment removes them', async () => {
+    const h = makeHarness();
+    h.attachments.result = [{ label: 'src/a.ts', content: 'x'.repeat(35000) }];
+
+    await h.controller.handleMessage({ type: 'attach', kind: 'currentFile' });
+
+    const posted = h.posts.at(-1);
+    expect(posted).toMatchObject({
+      type: 'attachments',
+      items: [
+        {
+          id: expect.any(String),
+          kind: 'currentFile',
+          label: 'src/a.ts',
+          detail: '30000 chars',
+        },
+      ],
+    });
+    expect(h.controller.pendingAttachments).toHaveLength(1);
+    expect(h.controller.pendingAttachments[0].content).toHaveLength(30000);
+    const id = h.controller.pendingAttachments[0].id;
+
+    h.posts.length = 0;
+    await h.controller.handleMessage({ type: 'removeAttachment', id });
+    expect(h.posts.at(-1)).toEqual({ type: 'attachments', items: [] });
+    expect(h.controller.pendingAttachments).toHaveLength(0);
+  });
+
+  it('attach maps AttachmentError to error and leaves pending unchanged', async () => {
+    const h = makeHarness();
+    const conv = h.store.create({ backend: 'deepwiki', mode: 'fast', repo: 'a/b' });
+    h.controller.pendingAttachments.push(attachment());
+    h.attachments.error = new AttachmentError('没有打开的文件');
+
+    await h.controller.handleMessage({ type: 'attach', kind: 'currentFile' });
+
+    expect(h.posts.at(-1)).toEqual({
+      type: 'error',
+      conversationId: conv.id,
+      messageId: null,
+      message: '没有打开的文件',
+      retryable: false,
+    });
+    expect(h.controller.pendingAttachments).toHaveLength(1);
+  });
+
+  it('send includes attachment context and stored attachments on user message', async () => {
+    const h = makeHarness();
+    const conv = h.store.create({ backend: 'deepwiki', mode: 'fast', repo: 'a/b' });
+    h.attachments.result = [{ label: 'src/a.ts', content: 'x'.repeat(35000) }];
+    await h.controller.handleMessage({ type: 'attach', kind: 'currentFile' });
+    h.posts.length = 0;
+    h.backends.deepwiki.nextAsk((call) => call.resolve(answer({ body: 'ok' })));
+
+    await h.controller.handleMessage(send(conv.id, 'q'));
+
+    const req = h.backends.deepwiki.calls[0].req;
+    expect(req.context.startsWith('## 用户项目上下文')).toBe(true);
+    expect(req.context).toContain('### 文件: src/a.ts');
+
+    const userAdded = h.posts.find(
+      (p): p is Extract<HostToWebview, { type: 'messageAdded' }> =>
+        p.type === 'messageAdded' && p.message.role === 'user',
+    );
+    expect(userAdded).toBeDefined();
+    const userMsg = userAdded!.message;
+    expect(userMsg.role === 'user' && userMsg.attachments).toHaveLength(1);
+    expect(userMsg.role === 'user' && userMsg.attachments![0].content).toHaveLength(30000);
+
+    expect(h.posts.at(-1)).toEqual({ type: 'attachments', items: [] });
+    expect(h.controller.pendingAttachments).toHaveLength(0);
+  });
+});
+
+describe('ChatController retry', () => {
+  it('retry reuses stored attachments and current thread', async () => {
+    const h = makeHarness();
+    const conv = h.store.create({ backend: 'deepwiki', mode: 'fast', repo: 'a/b' });
+    h.controller.pendingAttachments.push(attachment());
+    h.store.setThread(conv.id, { queryId: 'q1' });
+    h.backends.deepwiki.nextAsk((call) => call.reject(new ConnectionError('conn down')));
+
+    await h.controller.handleMessage(send(conv.id, 'What is X?'));
+    const messagesAfterFailure = h.store.get(conv.id)!.messages;
+    expect(messagesAfterFailure).toHaveLength(2);
+    expect(messagesAfterFailure[1]).toMatchObject({ status: 'error' });
+    const errorAssistantId = messagesAfterFailure[1].id;
+    const firstCall = h.backends.deepwiki.calls[0].req;
+
+    h.backends.deepwiki.nextAsk((call) =>
+      call.resolve(answer({ body: 'retried ok', thread: { queryId: 'q2' } })),
+    );
+    h.posts.length = 0;
+
+    await h.controller.handleMessage({
+      type: 'retry',
+      conversationId: conv.id,
+      messageId: errorAssistantId,
+    });
+
+    expect(h.backends.deepwiki.calls).toHaveLength(2);
+    const retryReq = h.backends.deepwiki.calls[1].req;
+    expect(retryReq.question).toBe('What is X?');
+    expect(retryReq.context).toBe(firstCall.context);
+    expect(retryReq.context).toContain('## 用户项目上下文');
+    expect(retryReq.thread).toEqual({ queryId: 'q1' });
+    expect(retryReq).toMatchObject({
+      repo: 'a/b',
+      mode: 'fast',
+      lang: 'zh',
+      model: 'model-x',
+      token: 'tok',
+    });
+
+    const messages = h.store.get(conv.id)!.messages;
+    expect(messages).toHaveLength(3);
+    expect(messages[1]).toMatchObject({ id: errorAssistantId, status: 'error' });
+    expect(messages[2]).toMatchObject({ role: 'assistant', status: 'done', body: 'retried ok' });
+    expect(h.store.get(conv.id)!.thread).toEqual({ queryId: 'q2' });
+
+    expect(h.posts.some((p) => p.type === 'answer')).toBe(true);
+    const added = h.posts.filter((p) => p.type === 'messageAdded');
+    expect(added).toHaveLength(1);
+    expect(added[0]).toMatchObject({
+      type: 'messageAdded',
+      conversationId: conv.id,
+      message: { role: 'assistant', status: 'streaming', body: '' },
+    });
+    // Retry should not clear unrelated pending attachments.
+    expect(h.controller.pendingAttachments).toHaveLength(1);
+  });
+
+  it('retried successful answer is included in later CodeWiki history', async () => {
+    const h = makeHarness();
+    const conv = h.store.create({ backend: 'codewiki', mode: 'fast', repo: 'a/b' });
+    h.backends.codewiki.nextAsk((call) => call.reject(new ConnectionError('conn down')));
+    await h.controller.handleMessage(
+      send(conv.id, 'What is X?', { backend: 'codewiki' }),
+    );
+    const errorAssistantId = h.store.get(conv.id)!.messages[1].id;
+
+    h.backends.codewiki.nextAsk((call) => call.resolve(answer({ body: 'retried ok' })));
+    await h.controller.handleMessage({
+      type: 'retry',
+      conversationId: conv.id,
+      messageId: errorAssistantId,
+    });
+    const messages = h.store.get(conv.id)!.messages;
+    expect(messages.map((m) => m.role + ':' + (m.role === 'assistant' ? m.status : ''))).toEqual([
+      'user:',
+      'assistant:error',
+      'assistant:done',
+    ]);
+
+    h.backends.codewiki.nextAsk((call) => call.resolve(answer({ body: 'second ok' })));
+    await h.controller.handleMessage(
+      send(conv.id, 'What is Y?', { backend: 'codewiki' }),
+    );
+
+    const req = h.backends.codewiki.calls[2].req;
+    expect(req.history).toEqual([{ question: 'What is X?', answer: 'retried ok' }]);
+    const prompt = buildPrompt(req.question, req.context, req.history);
+    expect(prompt).toContain('[历史对话]');
+    expect(prompt).toContain('Q: What is X?');
+    expect(prompt).toContain('A: retried ok');
+    expect(prompt).toContain('[问题]\nWhat is Y?');
+  });
+
+  it('retry with unknown message posts an error with messageId null', async () => {
+    const h = makeHarness();
+    const conv = h.store.create({ backend: 'deepwiki', mode: 'fast', repo: 'a/b' });
+    await h.controller.handleMessage({
+      type: 'retry',
+      conversationId: conv.id,
+      messageId: 'missing',
+    });
+    expect(h.posts.at(-1)).toMatchObject({
+      type: 'error',
+      conversationId: conv.id,
+      messageId: null,
+    });
+    expect(h.backends.deepwiki.calls).toHaveLength(0);
+  });
+});
+
+describe('ChatController token and references', () => {
+  it('setZreadToken stores non-empty value and posts tokenStatus', async () => {
+    const h = makeHarness();
+    h.ui.inputResult = ' abc ';
+    await h.controller.handleMessage({ type: 'setZreadToken' });
+
+    expect(h.ui.inputCalls.at(-1)).toMatchObject({
+      prompt: '输入 Zread Token',
+      password: true,
+    });
+    expect(h.ui.storedTokens).toEqual(['abc']);
+    expect(h.posts.at(-1)).toEqual({ type: 'tokenStatus', set: true });
+
+    h.ui.inputResult = undefined;
+    h.posts.length = 0;
+    await h.controller.handleMessage({ type: 'setZreadToken' });
+    expect(h.ui.storedTokens).toEqual(['abc']);
+    expect(h.posts).toHaveLength(0);
+
+    h.ui.inputResult = '   ';
+    await h.controller.handleMessage({ type: 'setZreadToken' });
+    expect(h.ui.storedTokens).toEqual(['abc']);
+    expect(h.posts).toHaveLength(0);
+
+    h.ui.inputResult = '';
+    await h.controller.handleMessage({ type: 'setZreadToken' });
+    expect(h.ui.storedTokens).toEqual(['abc']);
+    expect(h.posts).toHaveLength(0);
+  });
+
+  it('openReference builds GitHub URLs with line fragments', async () => {
+    const h = makeHarness();
+    await h.controller.handleMessage({
+      type: 'openReference',
+      repo: 'a/b',
+      path: 'src/a.ts',
+      start: 10,
+      end: 20,
+    });
+    await h.controller.handleMessage({
+      type: 'openReference',
+      repo: 'a/b',
+      path: 'src/a.ts',
+      start: 5,
+      end: null,
+    });
+    await h.controller.handleMessage({
+      type: 'openReference',
+      repo: 'a/b',
+      path: 'src/a.ts',
+      start: null,
+      end: null,
+    });
+    await h.controller.handleMessage({
+      type: 'openReference',
+      repo: 'a b/c',
+      path: 'dir/with space/#frag.ts',
+      start: 1,
+      end: 2,
+    });
+    expect(h.ui.openExternalCalls).toEqual([
+      'https://github.com/a/b/blob/HEAD/src/a.ts#L10-L20',
+      'https://github.com/a/b/blob/HEAD/src/a.ts#L5',
+      'https://github.com/a/b/blob/HEAD/src/a.ts',
+      'https://github.com/a%20b/c/blob/HEAD/dir/with%20space/%23frag.ts#L1-L2',
+    ]);
+  });
+
+  it('openUrl only forwards http(s)', async () => {
+    const h = makeHarness();
+    await h.controller.handleMessage({ type: 'openUrl', url: 'javascript:alert(1)' });
+    await h.controller.handleMessage({ type: 'openUrl', url: 'file:///etc/passwd' });
+    await h.controller.handleMessage({ type: 'openUrl', url: 'not a url' });
+    expect(h.ui.openExternalCalls).toEqual([]);
+
+    await h.controller.handleMessage({ type: 'openUrl', url: 'https://x.test/p' });
+    await h.controller.handleMessage({ type: 'openUrl', url: 'http://x.test/p' });
+    expect(h.ui.openExternalCalls).toEqual(['https://x.test/p', 'http://x.test/p']);
+  });
+
+  it('openSettings calls ui.openSettings', async () => {
+    const h = makeHarness();
+    await h.controller.handleMessage({ type: 'openSettings' });
+    expect(h.ui.openSettingsCalls).toBe(1);
+  });
+});

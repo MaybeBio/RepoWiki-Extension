@@ -1,0 +1,24 @@
+export type BackendId = 'deepwiki' | 'codewiki' | 'zread';
+export type DeepWikiMode = 'fast' | 'deep' | 'codemap';
+export interface Reference { file_path: string; range_start: number | null; range_end: number | null; }
+export interface SourceFile { repo: string; path: string; content: string; }
+export interface ThreadState { queryId?: string; talkId?: string; parentMessageId?: string; }
+export interface HistoryTurn { question: string; answer: string; }
+export interface AskRequest {
+  repo: string; question: string; mode?: DeepWikiMode; context: string;
+  history: HistoryTurn[]; thread: ThreadState; lang: string; model: string; token?: string;
+}
+export type AskEvent =
+  | { type: 'chunk'; text: string }
+  | { type: 'reasoning'; text: string }
+  | { type: 'status'; text: string };
+export interface AskedAnswer {
+  body: string; summary?: string; references: Reference[]; sources: SourceFile[];
+  stats?: Record<string, number>; thread: ThreadState;
+}
+export interface RepoHit { repo: string; language?: string; stars?: number; description?: string; }
+export interface WikiBackend {
+  id: BackendId; supportsSearch: boolean; supportsThread: boolean;
+  searchRepos?(q: string, signal: AbortSignal): Promise<RepoHit[]>;
+  ask(req: AskRequest, onEvent: (e: AskEvent) => void, signal: AbortSignal): Promise<AskedAnswer>;
+}

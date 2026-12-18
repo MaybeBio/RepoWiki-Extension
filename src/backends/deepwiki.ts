@@ -1,0 +1,494 @@
+import WebSocket from 'ws';
+import { sleep } from '../util/retry';
+import {
+  BackendError,
+  CancelledError,
+  ConnectionError,
+  ThreadMissingError,
+  TimeoutError,
+} from './errors';
+import type {
+  AskedAnswer,
+  AskEvent,
+  AskRequest,
+  DeepWikiMode,
+  Reference,
+  RepoHit,
+  SourceFile,
+  WikiBackend,
+} from './types';
+
+export const ENGINE_MAP: Record<DeepWikiMode, string> = {
+  fast: 'multihop_faster',
+  deep: 'agent',
+  codemap: 'codemap',
+};
+
+const CITE_RE = /<cite\s+([^>]*?)\s*\/?>/g;
+const CITE_ATTR_RE = /(\w+)="([^"]*)"/g;
+
+export function parseCites(body: string): { body: string; references: Reference[] } {
+  const references: Reference[] = [];
+
+  const replaced = body.replace(CITE_RE, (match, rawAttrs: string) => {
+    const attrs: Record<string, string> = {};
+    for (const attr of rawAttrs.matchAll(CITE_ATTR_RE)) {
+      attrs[attr[1]] = attr[2];
+    }
+    const path = attrs.path;
+    if (!path) return match;
+
+    let rangeStart: number | null = null;
+    let rangeEnd: number | null = null;
+    const parts = (attrs.start ?? '').split('-');
+    const first = parseIntStrict(parts[0]);
+    if (first !== null) {
+      if (parts.length > 1) {
+        const second = parseIntStrict(parts[1]);
+        if (second !== null) {
+          rangeStart = first;
+          rangeEnd = second;
+        }
+      } else {
+        rangeStart = first;
+        rangeEnd = first;
+      }
+    }
+
+    references.push({ file_path: path, range_start: rangeStart, range_end: rangeEnd });
+    return `[${references.length}]`;
+  });
+
+  return { body: replaced, references };
+}
+
+function parseIntStrict(raw: string): number | null {
+  if (!/^\s*[+-]?\d+\s*$/.test(raw)) return null;
+  return Number.parseInt(raw, 10);
+}
+
+export function parseResponse(
+  query: Record<string, unknown>,
+  queryId: string | null,
+): AskedAnswer {
+  const events = query && Array.isArray(query.response) ? query.response : [];
+  const bodyParts: string[] = [];
+  const summaryParts: string[] = [];
+  const references: Reference[] = [];
+  const sources: SourceFile[] = [];
+  const seen = new Set<string>();
+  const stats: Record<string, number> = {};
+
+  for (const event of events) {
+    if (!event || typeof event !== 'object') continue;
+    const ev = event as Record<string, unknown>;
+    const kind = ev.type;
+    const data = ev.data;
+
+    if (kind === 'chunk') {
+      if (typeof data === 'string') bodyParts.push(data);
+    } else if (kind === 'summary_chunk') {
+      if (typeof data === 'string') summaryParts.push(data);
+    } else if (kind === 'reference') {
+      if (!data || typeof data !== 'object') continue;
+      const ref = data as Record<string, unknown>;
+      if (typeof ref.file_path !== 'string') continue;
+      references.push({
+        file_path: ref.file_path,
+        range_start: typeof ref.range_start === 'number' ? ref.range_start : null,
+        range_end: typeof ref.range_end === 'number' ? ref.range_end : null,
+      });
+      bodyParts.push(`[${references.length}]`);
+    } else if (kind === 'file_contents') {
+      if (
+        !Array.isArray(data) ||
+        data.length < 3 ||
+        typeof data[0] !== 'string' ||
+        typeof data[1] !== 'string' ||
+        typeof data[2] !== 'string'
+      ) {
+        continue;
+      }
+      const [repo, path, content] = data as [string, string, string];
+      const key = `${repo}\0${path}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        sources.push({ repo, path, content });
+      }
+    } else if (kind === 'stats') {
+      if (!data || typeof data !== 'object') continue;
+      const stat = data as Record<string, unknown>;
+      if (typeof stat.key === 'string' && typeof stat.value === 'number') {
+        stats[stat.key] = stat.value;
+      }
+    } else if (kind === 'done') {
+      break;
+    }
+  }
+
+  let body = bodyParts.join('');
+  if (references.length === 0 && body.includes('<cite')) {
+    const parsed = parseCites(body);
+    body = parsed.body;
+    references.push(...parsed.references);
+  }
+
+  const summary = summaryParts.join('');
+  return {
+    body,
+    summary: summary || undefined,
+    references,
+    sources,
+    stats,
+    thread: { queryId: queryId ?? undefined },
+  };
+}
+
+export interface WebSocketLike {
+  on(event: 'message', cb: (data: unknown) => void): void;
+  on(event: 'close' | 'error', cb: (...args: unknown[]) => void): void;
+  close(): void;
+}
+
+export interface DeepWikiDeps {
+  apiBase?: string;
+  fetch?: typeof fetch;
+  WebSocket?: new (url: string) => WebSocketLike;
+  newId?: () => string;
+  pollIntervalMs?: number;
+  timeoutMs?: number;
+  deepTimeoutMs?: number;
+}
+
+const DEFAULT_API_BASE = 'https://api.devin.ai';
+const DEFAULT_POLL_INTERVAL_MS = 2000;
+const DEFAULT_TIMEOUT_MS = 120000;
+const DEFAULT_DEEP_TIMEOUT_MS = 300000;
+const INVALID_JSON = 'invalid JSON response from DeepWiki';
+const TIMEOUT_MESSAGE = 'timed out waiting for answer';
+
+/** Internal signal that the WebSocket failed and polling should take over. */
+class StreamFallback extends Error {}
+
+function isAbortError(err: unknown): boolean {
+  return (
+    typeof err === 'object' &&
+    err !== null &&
+    'name' in err &&
+    (err as { name?: unknown }).name === 'AbortError'
+  );
+}
+
+function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+export class DeepWikiBackend implements WikiBackend {
+  readonly id = 'deepwiki' as const;
+  readonly supportsSearch = true;
+  readonly supportsThread = true;
+
+  private readonly apiBase: string;
+  private readonly fetchFn: typeof fetch;
+  private readonly WebSocketCtor: new (url: string) => WebSocketLike;
+  private readonly newId: () => string;
+  private readonly pollIntervalMs: number;
+  private readonly timeoutMs: number;
+  private readonly deepTimeoutMs: number;
+
+  constructor(deps: DeepWikiDeps = {}) {
+    this.apiBase = deps.apiBase ?? DEFAULT_API_BASE;
+    this.fetchFn = deps.fetch ?? ((input, init) => fetch(input, init));
+    this.WebSocketCtor =
+      deps.WebSocket ?? (WebSocket as unknown as new (url: string) => WebSocketLike);
+    this.newId = deps.newId ?? (() => crypto.randomUUID());
+    this.pollIntervalMs = deps.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
+    this.timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    this.deepTimeoutMs = deps.deepTimeoutMs ?? DEFAULT_DEEP_TIMEOUT_MS;
+  }
+
+  async searchRepos(q: string, signal: AbortSignal): Promise<RepoHit[]> {
+    const url = `${this.apiBase}/ada/list_public_indexes?search_repo=${encodeURIComponent(q)}`;
+    const resp = await this.doFetch(url, undefined, signal);
+    if (!resp.ok) throw await this.statusError(resp);
+    const data = await this.readJson(resp, signal);
+    const indices =
+      data && typeof data === 'object' && Array.isArray((data as { indices?: unknown }).indices)
+        ? ((data as { indices: unknown[] }).indices)
+        : [];
+
+    const hits: RepoHit[] = [];
+    for (const entry of indices) {
+      if (!entry || typeof entry !== 'object') continue;
+      const item = entry as Record<string, unknown>;
+      const repo = item.repo_name;
+      if (typeof repo !== 'string' || repo.trim().length === 0) continue;
+      const hit: RepoHit = { repo };
+      if (typeof item.language === 'string') hit.language = item.language;
+      if (typeof item.stargazers_count === 'number') hit.stars = item.stargazers_count;
+      if (typeof item.description === 'string') hit.description = item.description;
+      hits.push(hit);
+    }
+    return hits;
+  }
+
+  async ask(
+    req: AskRequest,
+    onEvent: (e: AskEvent) => void,
+    signal: AbortSignal,
+  ): Promise<AskedAnswer> {
+    if (signal.aborted) throw new CancelledError('cancelled');
+
+    const qid = req.thread.queryId ?? this.newId();
+    req.thread.queryId = qid;
+    const mode = req.mode ?? 'fast';
+    const payload = {
+      engine_id: ENGINE_MAP[mode],
+      user_query: req.question,
+      keywords: [],
+      repo_names: [req.repo],
+      additional_context: req.context,
+      query_id: qid,
+      use_notes: false,
+      attached_context: [],
+      generate_summary: true,
+    };
+
+    const resp = await this.doFetch(
+      `${this.apiBase}/ada/query`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(payload),
+      },
+      signal,
+    );
+    if (!resp.ok) {
+      const detail = await this.readDetail(resp);
+      const message = `DeepWiki API returned HTTP ${resp.status}${detail ? `: ${detail}` : ''}`;
+      if (resp.status === 404) throw new ThreadMissingError(message);
+      throw new BackendError(message);
+    }
+
+    const timeoutMs = mode === 'deep' ? this.deepTimeoutMs : this.timeoutMs;
+    try {
+      const events = await this.streamQuery(qid, onEvent, signal, timeoutMs);
+      return parseResponse({ response: events }, qid);
+    } catch (err) {
+      if (err instanceof CancelledError) throw err;
+      if (err instanceof StreamFallback) {
+        return this.pollQuery(qid, mode === 'deep', signal);
+      }
+      throw err;
+    }
+  }
+
+  private streamQuery(
+    qid: string,
+    onEvent: (e: AskEvent) => void,
+    signal: AbortSignal,
+    timeoutMs: number,
+  ): Promise<Record<string, unknown>[]> {
+    return new Promise<Record<string, unknown>[]>((resolve, reject) => {
+      if (signal.aborted) {
+        reject(new CancelledError('cancelled'));
+        return;
+      }
+
+      const wsUrl = `${this.apiBase.replace(/^http/, 'ws')}/ada/ws/query/${qid}`;
+      let ws: WebSocketLike;
+      try {
+        ws = new this.WebSocketCtor(wsUrl);
+      } catch {
+        reject(new StreamFallback());
+        return;
+      }
+
+      const events: Record<string, unknown>[] = [];
+      let refCount = 0;
+      let settled = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+
+      const cleanup = () => {
+        if (timer !== undefined) {
+          clearTimeout(timer);
+          timer = undefined;
+        }
+        signal.removeEventListener('abort', onAbort);
+      };
+      const finish = (fn: () => void) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        fn();
+      };
+      const closeWs = () => {
+        try {
+          ws.close();
+        } catch {
+          // ignore close errors
+        }
+      };
+      const onAbort = () => {
+        finish(() => {
+          closeWs();
+          reject(new CancelledError('cancelled'));
+        });
+      };
+
+      timer = setTimeout(() => {
+        finish(() => {
+          closeWs();
+          reject(new TimeoutError(TIMEOUT_MESSAGE));
+        });
+      }, timeoutMs);
+
+      signal.addEventListener('abort', onAbort, { once: true });
+
+      ws.on('error', () => {
+        finish(() => {
+          closeWs();
+          reject(new StreamFallback());
+        });
+      });
+      ws.on('close', () => {
+        finish(() => {
+          closeWs();
+          reject(new StreamFallback());
+        });
+      });
+      ws.on('message', (data: unknown) => {
+        if (settled) return;
+        let msg: unknown;
+        try {
+          const raw =
+            typeof data === 'string'
+              ? data
+              : data instanceof Uint8Array
+                ? new TextDecoder().decode(data)
+                : String(data);
+          msg = JSON.parse(raw);
+        } catch {
+          return;
+        }
+        if (!msg || typeof msg !== 'object') return;
+        const ev = msg as Record<string, unknown>;
+        const kind = ev.type;
+        if (kind === null || kind === undefined) return;
+        if (kind === 'done') {
+          finish(() => {
+            closeWs();
+            resolve(events);
+          });
+          return;
+        }
+        events.push(ev);
+        if (kind === 'chunk') {
+          onEvent({ type: 'chunk', text: typeof ev.data === 'string' ? ev.data : '' });
+        } else if (kind === 'reference') {
+          refCount += 1;
+          onEvent({ type: 'chunk', text: `[${refCount}]` });
+        }
+      });
+    });
+  }
+
+  private async pollQuery(
+    qid: string,
+    deep: boolean,
+    signal: AbortSignal,
+  ): Promise<AskedAnswer> {
+    const timeoutMs = deep ? this.deepTimeoutMs : this.timeoutMs;
+    const deadline = Date.now() + timeoutMs;
+
+    for (;;) {
+      await sleep(this.pollIntervalMs, signal);
+      if (Date.now() > deadline) throw new TimeoutError(TIMEOUT_MESSAGE);
+
+      const resp = await this.doFetch(`${this.apiBase}/ada/query/${qid}`, undefined, signal);
+      if (!resp.ok) {
+        if (resp.status === 404) {
+          const detail = await this.readDetail(resp);
+          throw new ThreadMissingError(
+            `DeepWiki thread not found${detail ? `: ${detail}` : ''}`,
+          );
+        }
+        throw await this.statusError(resp);
+      }
+
+      const data = await this.readJson(resp, signal);
+      const queries =
+        data &&
+        typeof data === 'object' &&
+        Array.isArray((data as { queries?: unknown }).queries)
+          ? (data as { queries: unknown[] }).queries
+          : [];
+      if (queries.length === 0) {
+        throw new ThreadMissingError('DeepWiki thread has no query results');
+      }
+
+      const last = queries[queries.length - 1];
+      if (!last || typeof last !== 'object') {
+        throw new BackendError('invalid query response from DeepWiki');
+      }
+      const query = last as Record<string, unknown>;
+      if (query.state === 'done' || query.state === 'error') {
+        if (query.error) throw new BackendError(String(query.error));
+        return parseResponse(query, qid);
+      }
+    }
+  }
+
+  private async doFetch(
+    url: string,
+    init: RequestInit | undefined,
+    signal: AbortSignal,
+  ): Promise<Response> {
+    if (signal.aborted) throw new CancelledError('cancelled');
+    try {
+      return await this.fetchFn(url, { ...(init ?? {}), signal });
+    } catch (err) {
+      if (signal.aborted || isAbortError(err)) throw new CancelledError('cancelled');
+      throw new ConnectionError(`Failed to connect to DeepWiki: ${errorMessage(err)}`);
+    }
+  }
+
+  private async readJson(resp: Response, signal: AbortSignal): Promise<unknown> {
+    let text: string;
+    try {
+      text = await resp.text();
+    } catch (err) {
+      if (signal.aborted || isAbortError(err)) throw new CancelledError('cancelled');
+      throw new ConnectionError(`Failed to connect to DeepWiki: ${errorMessage(err)}`);
+    }
+    try {
+      return JSON.parse(text);
+    } catch {
+      throw new BackendError(INVALID_JSON);
+    }
+  }
+
+  private async readDetail(resp: Response): Promise<string> {
+    try {
+      const text = await resp.text();
+      try {
+        const parsed = JSON.parse(text) as { detail?: unknown };
+        if (parsed && typeof parsed.detail === 'string' && parsed.detail) {
+          return parsed.detail;
+        }
+      } catch {
+        // non-JSON error body
+      }
+    } catch {
+      // unreadable error body
+    }
+    return '';
+  }
+
+  private async statusError(resp: Response): Promise<BackendError> {
+    const detail = await this.readDetail(resp);
+    return new BackendError(
+      `DeepWiki API returned HTTP ${resp.status}${detail ? `: ${detail}` : ''}`,
+    );
+  }
+}

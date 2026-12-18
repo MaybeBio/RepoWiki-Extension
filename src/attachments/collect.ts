@@ -1,0 +1,153 @@
+import { execFile } from 'node:child_process';
+import * as vscode from 'vscode';
+import type { AttachmentProvider } from '../host/controller';
+import { buildTreeFromPaths, EXCLUDED_GLOBS } from './format';
+import { AttachmentError } from './types';
+import type { AttachmentKind } from './types';
+
+const MAX_FILE_BYTES = 512 * 1024;
+const MAX_FILES = 3000;
+const MAX_TREE_FILES = 2000;
+const DIFF_TIMEOUT_MS = 10000;
+const DIFF_MAX_BUFFER = 5 * 1024 * 1024;
+
+const NO_WORKSPACE_MESSAGE = '没有打开的工作区';
+const NO_ACTIVE_EDITOR_MESSAGE = '没有打开的文件';
+const NO_SELECTION_MESSAGE = '没有选中文本';
+const NO_FILES_MESSAGE = '未选择文件';
+const DIFF_ERROR_MESSAGE = '无法获取 git diff（非 git 仓库或无改动）';
+
+function requireWorkspaceFolder(): vscode.WorkspaceFolder {
+  const folder = vscode.workspace.workspaceFolders?.[0];
+  if (!folder) {
+    throw new AttachmentError(NO_WORKSPACE_MESSAGE);
+  }
+  return folder;
+}
+
+function runGitDiff(cwd: string, args: string[]): Promise<string> {
+  return new Promise((resolve, reject) => {
+    execFile(
+      'git',
+      args,
+      { cwd, timeout: DIFF_TIMEOUT_MS, maxBuffer: DIFF_MAX_BUFFER },
+      (err, stdout) => {
+        if (err) {
+          reject(err);
+          return;
+        }
+        resolve(stdout);
+      },
+    );
+  });
+}
+
+export class VscodeAttachmentProvider implements AttachmentProvider {
+  async collect(kind: AttachmentKind): Promise<{ label: string; content: string }[]> {
+    switch (kind) {
+      case 'currentFile':
+        return this.collectCurrentFile();
+      case 'selection':
+        return this.collectSelection();
+      case 'files':
+        return this.collectFiles();
+      case 'tree':
+        return this.collectTree();
+      case 'diff':
+        return this.collectDiff();
+    }
+  }
+
+  private collectCurrentFile(): { label: string; content: string }[] {
+    const editor = vscode.window.activeTextEditor;
+    if (!editor) {
+      throw new AttachmentError(NO_ACTIVE_EDITOR_MESSAGE);
+    }
+    const doc = editor.document;
+    return [
+      {
+        label: vscode.workspace.asRelativePath(doc.uri, false),
+        content: doc.getText(),
+      },
+    ];
+  }
+
+  private collectSelection(): { label: string; content: string }[] {
+    const editor = vscode.window.activeTextEditor;
+    if (!editor) {
+      throw new AttachmentError(NO_ACTIVE_EDITOR_MESSAGE);
+    }
+    const selection = editor.selection;
+    if (selection.isEmpty) {
+      throw new AttachmentError(NO_SELECTION_MESSAGE);
+    }
+    const doc = editor.document;
+    const relative = vscode.workspace.asRelativePath(doc.uri, false);
+    return [
+      {
+        label: `${relative}:${selection.start.line + 1}-${selection.end.line + 1}`,
+        content: doc.getText(selection),
+      },
+    ];
+  }
+
+  private async collectFiles(): Promise<{ label: string; content: string }[]> {
+    requireWorkspaceFolder();
+    const uris = await vscode.workspace.findFiles('**/*', EXCLUDED_GLOBS, MAX_FILES);
+    const items = uris.map((uri) => ({
+      label: vscode.workspace.asRelativePath(uri, false),
+      description: uri.fsPath,
+      uri,
+    }));
+    const picked = await vscode.window.showQuickPick(items, { canPickMany: true });
+    if (!picked || picked.length === 0) {
+      throw new AttachmentError(NO_FILES_MESSAGE);
+    }
+
+    const decoder = new TextDecoder('utf-8', { fatal: false });
+    const results: { label: string; content: string }[] = [];
+    const skipped: string[] = [];
+    for (const item of picked) {
+      const stat = await vscode.workspace.fs.stat(item.uri);
+      if (stat.size > MAX_FILE_BYTES) {
+        skipped.push(item.label);
+        continue;
+      }
+      const bytes = await vscode.workspace.fs.readFile(item.uri);
+      results.push({ label: item.label, content: decoder.decode(bytes) });
+    }
+    if (skipped.length > 0) {
+      void vscode.window.showWarningMessage(`已跳过超过 512KB 的文件: ${skipped.join(', ')}`);
+    }
+    if (results.length === 0) {
+      throw new AttachmentError('所选文件均超过 512KB');
+    }
+    return results;
+  }
+
+  private async collectTree(): Promise<{ label: string; content: string }[]> {
+    requireWorkspaceFolder();
+    const uris = await vscode.workspace.findFiles('**/*', EXCLUDED_GLOBS, MAX_TREE_FILES);
+    const paths = uris.map((uri) => vscode.workspace.asRelativePath(uri, false));
+    return [{ label: '目录树', content: buildTreeFromPaths(paths) }];
+  }
+
+  private async collectDiff(): Promise<{ label: string; content: string }[]> {
+    const folder = requireWorkspaceFolder();
+    const cwd = folder.uri.fsPath;
+    let output: string | undefined;
+    try {
+      output = await runGitDiff(cwd, ['diff', 'HEAD']);
+    } catch {
+      try {
+        output = await runGitDiff(cwd, ['diff']);
+      } catch {
+        throw new AttachmentError(DIFF_ERROR_MESSAGE);
+      }
+    }
+    if (!output || output.trim().length === 0) {
+      throw new AttachmentError(DIFF_ERROR_MESSAGE);
+    }
+    return [{ label: 'git diff', content: output }];
+  }
+}

@@ -1,0 +1,17 @@
+# Source and tests
+src/**
+tests/**
+docs/**
+.superpowers/**
+
+# Tooling and dev configuration
+node_modules/**
+package-lock.json
+tsconfig.json
+esbuild.mjs
+vitest.config.ts
+.gitignore
+
+# Source maps and packaged artifacts
+**/*.map
+*.vsix

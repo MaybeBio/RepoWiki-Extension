@@ -1,0 +1,870 @@
+import type {
+  AskEvent,
+  AskRequest,
+  AskedAnswer,
+  BackendId,
+  DeepWikiMode,
+  HistoryTurn,
+  ThreadState,
+  WikiBackend,
+} from '../backends/types';
+import {
+  AuthError,
+  CancelledError,
+  ChallengeError,
+  InvalidRepoError,
+  NotIndexedError,
+  ThreadMissingError,
+  TimeoutError,
+} from '../backends/errors';
+import { normalizeRepo } from '../backends/repo';
+import { applyLimits, buildContextBlock } from '../attachments/format';
+import { AttachmentError } from '../attachments/types';
+import type { AttachmentDescriptor, AttachmentKind, PendingAttachment } from '../attachments/types';
+import type { HostToWebview, WebviewToHost } from '../protocol/messages';
+import { ConversationStore } from '../state/store';
+import type {
+  AssistantMessage,
+  Conversation,
+  Message,
+  StoredAttachment,
+  UserMessage,
+} from '../state/types';
+
+export interface HostUi {
+  inputBox(opts: {
+    prompt: string;
+    placeHolder?: string;
+    value?: string;
+    password?: boolean;
+  }): Promise<string | undefined>;
+  confirm(message: string, confirmLabel: string): Promise<boolean>;
+  openExternal(url: string): Promise<void>;
+  openSettings(): Promise<void>;
+  getZreadToken(): Promise<string | undefined>;
+  storeZreadToken(value: string): Promise<void>;
+  log(message: string): void;
+}
+
+export interface AttachmentProvider {
+  collect(kind: AttachmentKind): Promise<{ label: string; content: string }[]>;
+}
+
+export interface ControllerConfig {
+  getZreadModel(): string;
+  getZreadLang(): string;
+}
+
+export interface ControllerDeps {
+  store: ConversationStore;
+  backends: Record<BackendId, WikiBackend>;
+  attachments: AttachmentProvider;
+  ui: HostUi;
+  config: ControllerConfig;
+  post: (msg: HostToWebview) => void;
+  newId?: () => string;
+}
+
+interface InFlight {
+  abort: AbortController;
+  messageId: string;
+  conversationId: string;
+  settled: boolean;
+  reasoning: string;
+}
+
+const DEFAULT_TITLE = '新对话';
+const NEW_THREAD_BANNER = '> 已开启新线程\n\n';
+const INVALID_BACKEND_MESSAGE = '无效的后端';
+const INVALID_MODE_MESSAGE = '无效的模式';
+
+function clone<T>(value: T): T {
+  return structuredClone(value);
+}
+
+function isBackendId(value: unknown): value is BackendId {
+  return value === 'deepwiki' || value === 'codewiki' || value === 'zread';
+}
+
+function isDeepWikiMode(value: unknown): value is DeepWikiMode {
+  return value === 'fast' || value === 'deep' || value === 'codemap';
+}
+
+function encodeRepoSegments(repo: string): string {
+  return repo.split('/').map(encodeURIComponent).join('/');
+}
+
+function encodePathSegments(path: string): string {
+  return path.split('/').map(encodeURIComponent).join('/');
+}
+
+/**
+ * Pair each user message with the last completed assistant message before the
+ * next user message (skipping errored/cancelled/streaming placeholders, e.g.
+ * a failed attempt followed by a successful retry).
+ */
+function collectHistory(messages: Message[]): HistoryTurn[] {
+  const history: HistoryTurn[] = [];
+  for (let i = 0; i < messages.length; i++) {
+    const message = messages[i];
+    if (message.role !== 'user') continue;
+    let answer: AssistantMessage | undefined;
+    for (let j = i + 1; j < messages.length; j++) {
+      const next = messages[j];
+      if (next.role === 'user') break;
+      if (next.status === 'done') answer = next;
+    }
+    if (answer) {
+      history.push({ question: message.text, answer: answer.body });
+    }
+  }
+  return history;
+}
+
+function mapAskError(err: unknown, backendId: BackendId): { message: string; retryable: boolean } {
+  if (err instanceof AuthError) {
+    return { message: 'Zread 需要登录 Token：点击设置', retryable: false };
+  }
+  if (err instanceof NotIndexedError) {
+    const message =
+      backendId === 'zread'
+        ? '该仓库在 Zread 上没有索引'
+        : backendId === 'deepwiki'
+          ? '该仓库在 DeepWiki 上尚未建索引'
+          : '该仓库尚未建立索引';
+    return { message, retryable: false };
+  }
+  if (err instanceof ChallengeError) {
+    return {
+      message:
+        backendId === 'zread'
+          ? 'Zread 返回 Cloudflare 限制，请稍后重试'
+          : '站点返回 Cloudflare 限制，请稍后重试',
+      retryable: true,
+    };
+  }
+  if (err instanceof TimeoutError) {
+    return { message: '请求超时，可切换 Deep/Fast 或重试', retryable: true };
+  }
+  return {
+    message: err instanceof Error ? err.message : String(err),
+    retryable: true,
+  };
+}
+
+export class ChatController {
+  readonly pendingAttachments: PendingAttachment[] = [];
+  private readonly store: ConversationStore;
+  private readonly backends: Record<BackendId, WikiBackend>;
+  private readonly attachments: AttachmentProvider;
+  private readonly ui: HostUi;
+  private readonly config: ControllerConfig;
+  private readonly post: (msg: HostToWebview) => void;
+  private readonly newId: () => string;
+  private readonly inFlight = new Map<string, InFlight>();
+  private readonly searchAborts = new Map<string, AbortController>();
+
+  constructor(deps: ControllerDeps) {
+    this.store = deps.store;
+    this.backends = deps.backends;
+    this.attachments = deps.attachments;
+    this.ui = deps.ui;
+    this.config = deps.config;
+    this.post = deps.post;
+    this.newId = deps.newId ?? (() => crypto.randomUUID());
+  }
+
+  async handleMessage(msg: WebviewToHost): Promise<void> {
+    switch (msg.type) {
+      case 'ready':
+        await this.handleReady();
+        return;
+      case 'send':
+        await this.handleSend(msg);
+        return;
+      case 'cancel':
+        this.abortInFlight(msg.conversationId);
+        return;
+      case 'newConversation':
+        this.handleNewConversation(msg);
+        return;
+      case 'selectConversation':
+        this.handleSelectConversation(msg);
+        return;
+      case 'renameConversation':
+        this.handleRenameConversation(msg);
+        return;
+      case 'deleteConversation':
+        this.handleDeleteConversation(msg);
+        return;
+      case 'setConfig':
+        this.handleSetConfig(msg);
+        return;
+      case 'searchRepos':
+        await this.handleSearchRepos(msg);
+        return;
+      case 'attach':
+        await this.handleAttach(msg);
+        return;
+      case 'removeAttachment':
+        this.handleRemoveAttachment(msg);
+        return;
+      case 'retry':
+        await this.handleRetry(msg);
+        return;
+      case 'setZreadToken':
+        await this.handleSetZreadToken();
+        return;
+      case 'openReference':
+        await this.handleOpenReference(msg);
+        return;
+      case 'openUrl':
+        await this.handleOpenUrl(msg);
+        return;
+      case 'openSettings':
+        await this.handleOpenSettings();
+        return;
+      default:
+        return;
+    }
+  }
+
+  dispose(): void {
+    for (const entry of this.inFlight.values()) {
+      entry.abort.abort();
+    }
+    for (const controller of this.searchAborts.values()) {
+      controller.abort();
+    }
+    this.searchAborts.clear();
+  }
+
+  private async handleReady(): Promise<void> {
+    const token = await this.ui.getZreadToken();
+    this.post({
+      type: 'hydrate',
+      conversations: clone(this.store.conversations),
+      activeId: this.store.activeId,
+      zreadTokenSet: Boolean(token),
+    });
+  }
+
+  private async handleSend(msg: Extract<WebviewToHost, { type: 'send' }>): Promise<void> {
+    if (!isBackendId(msg.backend)) {
+      this.postConfigError(msg.conversationId, INVALID_BACKEND_MESSAGE);
+      return;
+    }
+    if (!isDeepWikiMode(msg.mode)) {
+      this.postConfigError(msg.conversationId, INVALID_MODE_MESSAGE);
+      return;
+    }
+    let repo: string;
+    try {
+      repo = normalizeRepo(msg.repo);
+    } catch (err) {
+      if (err instanceof InvalidRepoError) {
+        this.post({
+          type: 'error',
+          conversationId: msg.conversationId,
+          messageId: null,
+          message: err.message,
+          retryable: false,
+        });
+        return;
+      }
+      throw err;
+    }
+
+    const question = msg.text.trim();
+    if (!question) {
+      this.post({
+        type: 'error',
+        conversationId: msg.conversationId,
+        messageId: null,
+        message: '问题不能为空',
+        retryable: false,
+      });
+      return;
+    }
+
+    if (msg.conversationId) {
+      this.abortInFlight(msg.conversationId);
+    }
+
+    let conversation = this.store.get(msg.conversationId);
+    let needsUpsert = false;
+    let created = false;
+    if (!conversation) {
+      conversation = this.store.create({ backend: msg.backend, mode: msg.mode, repo });
+      needsUpsert = true;
+      created = true;
+    } else {
+      const differs =
+        conversation.backend !== msg.backend ||
+        conversation.mode !== msg.mode ||
+        conversation.repo !== repo;
+      if (differs && conversation.messages.length > 0) {
+        conversation = this.store.create({ backend: msg.backend, mode: msg.mode, repo });
+        needsUpsert = true;
+        created = true;
+      } else if (differs) {
+        this.store.setConfig(conversation.id, {
+          backend: msg.backend,
+          mode: msg.mode,
+          repo,
+        });
+        needsUpsert = true;
+      }
+    }
+    const conversationId = conversation.id;
+    if (needsUpsert) {
+      this.postConversationUpsert(conversationId);
+    }
+    if (created) {
+      this.post({ type: 'activeChanged', activeId: conversationId });
+    }
+
+    const priorMessages = conversation.messages.slice();
+    const history = collectHistory(priorMessages);
+    const priorHasUser = priorMessages.some((m) => m.role === 'user');
+    const thread = { ...conversation.thread };
+
+    const pendingForSend = applyLimits(this.pendingAttachments);
+    const sentAttachmentIds = pendingForSend.map((item) => item.id);
+    const storedAttachments: StoredAttachment[] = pendingForSend.map(
+      ({ kind, label, content }) => ({ kind, label, content }),
+    );
+    const context = buildContextBlock(pendingForSend);
+
+    const createdAt = Date.now();
+    const userMessage: UserMessage = {
+      id: this.newId(),
+      role: 'user',
+      text: question,
+      createdAt,
+      ...(storedAttachments.length > 0 ? { attachments: storedAttachments } : {}),
+    };
+    this.store.addMessage(conversationId, userMessage);
+    this.post({ type: 'messageAdded', conversationId, message: clone(userMessage) });
+
+    if (!priorHasUser && conversation.title === DEFAULT_TITLE) {
+      this.store.rename(conversationId, ConversationStore.titleFromQuestion(question));
+      this.postConversationUpsert(conversationId);
+    }
+
+    await this.launchAsk({
+      conversation,
+      question,
+      context,
+      history,
+      thread,
+      createdAt,
+      removeAttachmentIdsOnSuccess: sentAttachmentIds,
+    });
+  }
+
+  private async launchAsk(params: {
+    conversation: Conversation;
+    question: string;
+    context: string;
+    history: HistoryTurn[];
+    thread: ThreadState;
+    createdAt: number;
+    removeAttachmentIdsOnSuccess?: string[];
+  }): Promise<void> {
+    const { conversation, question } = params;
+    const conversationId = conversation.id;
+    const assistantId = this.newId();
+    const assistantMessage: AssistantMessage = {
+      id: assistantId,
+      role: 'assistant',
+      body: '',
+      references: [],
+      status: 'streaming',
+      createdAt: params.createdAt,
+    };
+    this.store.addMessage(conversationId, assistantMessage);
+    this.post({ type: 'messageAdded', conversationId, message: clone(assistantMessage) });
+
+    const entry: InFlight = {
+      abort: new AbortController(),
+      messageId: assistantId,
+      conversationId,
+      settled: false,
+      reasoning: '',
+    };
+    this.inFlight.set(conversationId, entry);
+
+    const token = await this.ui.getZreadToken();
+    if (entry.abort.signal.aborted) {
+      this.settleCancelled(entry);
+      return;
+    }
+    const request: AskRequest = {
+      repo: conversation.repo ?? '',
+      question,
+      mode: conversation.mode,
+      context: params.context,
+      history: params.history,
+      thread: params.thread,
+      lang: this.config.getZreadLang(),
+      model: this.config.getZreadModel(),
+      token,
+    };
+
+    const backend = this.backends[conversation.backend];
+    await this.runAsk(entry, backend, request, params.removeAttachmentIdsOnSuccess);
+  }
+
+  private async runAsk(
+    entry: InFlight,
+    backend: WikiBackend,
+    initialRequest: AskRequest,
+    removeAttachmentIdsOnSuccess?: string[],
+  ): Promise<void> {
+    const { conversationId, messageId } = entry;
+    const signal = entry.abort.signal;
+    const hadThread = Object.keys(initialRequest.thread).length > 0;
+    let request = initialRequest;
+    let retried = false;
+
+    const onEvent = (event: AskEvent): void => {
+      if (entry.settled || signal.aborted) return;
+      if (event.type === 'reasoning') entry.reasoning += event.text;
+      this.post({ type: 'stream', conversationId, messageId, event: clone(event) });
+    };
+
+    for (;;) {
+      try {
+        const result = await backend.ask(request, onEvent, signal);
+        if (entry.settled) return;
+        if (signal.aborted) {
+          this.settleCancelled(entry);
+          return;
+        }
+        const body = retried ? NEW_THREAD_BANNER + result.body : result.body;
+        const storedAnswer: AskedAnswer = { ...result, body };
+        const patch: Partial<AssistantMessage> = {
+          status: 'done',
+          body,
+          references: result.references,
+          ...(entry.reasoning ? { reasoning: entry.reasoning } : {}),
+          ...(result.summary !== undefined ? { summary: result.summary } : {}),
+          ...(result.stats !== undefined ? { stats: result.stats } : {}),
+        };
+        this.store.updateMessage(conversationId, messageId, patch);
+        this.store.setThread(conversationId, result.thread);
+        this.finish(entry);
+        this.post({
+          type: 'answer',
+          conversationId,
+          messageId,
+          answer: clone(storedAnswer),
+        });
+        if (removeAttachmentIdsOnSuccess !== undefined) {
+          this.removePendingAttachments(removeAttachmentIdsOnSuccess);
+        }
+        return;
+      } catch (err) {
+        if (entry.settled) return;
+        if (err instanceof CancelledError || signal.aborted) {
+          this.settleCancelled(entry);
+          return;
+        }
+        if (err instanceof ThreadMissingError && !retried && hadThread) {
+          retried = true;
+          this.store.setThread(conversationId, {});
+          request = { ...request, thread: {} };
+          continue;
+        }
+        const { message, retryable } = mapAskError(err, backend.id);
+        this.store.updateMessage(conversationId, messageId, {
+          status: 'error',
+          error: message,
+          retryable,
+          ...(entry.reasoning ? { reasoning: entry.reasoning } : {}),
+        });
+        this.finish(entry);
+        this.post({
+          type: 'error',
+          conversationId,
+          messageId,
+          message,
+          retryable,
+        });
+        return;
+      }
+    }
+  }
+
+  private settleCancelled(entry: InFlight): void {
+    if (entry.settled) return;
+    const { conversationId, messageId } = entry;
+    this.finish(entry);
+    this.store.updateMessage(conversationId, messageId, {
+      status: 'cancelled',
+      ...(entry.reasoning ? { reasoning: entry.reasoning } : {}),
+    });
+    this.post({ type: 'cancelled', conversationId, messageId });
+  }
+
+  private finish(entry: InFlight): void {
+    entry.settled = true;
+    if (this.inFlight.get(entry.conversationId) === entry) {
+      this.inFlight.delete(entry.conversationId);
+    }
+  }
+
+  private abortInFlight(conversationId: string): void {
+    this.inFlight.get(conversationId)?.abort.abort();
+  }
+
+  private clearPendingAttachments(): void {
+    this.pendingAttachments.splice(0, this.pendingAttachments.length);
+    this.post({ type: 'attachments', items: [] });
+  }
+
+  private removePendingAttachments(ids: string[]): void {
+    if (ids.length > 0) {
+      const sent = new Set(ids);
+      const remaining = this.pendingAttachments.filter((item) => !sent.has(item.id));
+      this.pendingAttachments.splice(0, this.pendingAttachments.length, ...remaining);
+    }
+    this.postAttachments();
+  }
+
+  private postConfigError(conversationId: string, message: string): void {
+    this.post({
+      type: 'error',
+      conversationId,
+      messageId: null,
+      message,
+      retryable: false,
+    });
+  }
+
+  private postConversationUpsert(id: string): void {
+    const conversation = this.store.get(id);
+    if (!conversation) return;
+    this.post({ type: 'conversationUpsert', conversation: clone(conversation) });
+  }
+
+  private async handleSearchRepos(
+    msg: Extract<WebviewToHost, { type: 'searchRepos' }>,
+  ): Promise<void> {
+    for (const controller of this.searchAborts.values()) {
+      controller.abort();
+    }
+    this.searchAborts.clear();
+
+    const backend = isBackendId(msg.backend) ? this.backends[msg.backend] : undefined;
+    if (!backend) {
+      this.post({
+        type: 'searchResults',
+        requestId: msg.requestId,
+        hits: [],
+        note: INVALID_BACKEND_MESSAGE,
+      });
+      return;
+    }
+    if (!backend.supportsSearch || !backend.searchRepos) {
+      this.post({
+        type: 'searchResults',
+        requestId: msg.requestId,
+        hits: [],
+        note: 'CodeWiki 不支持仓库搜索，请手动输入 owner/repo',
+      });
+      return;
+    }
+
+    const abort = new AbortController();
+    this.searchAborts.set(msg.requestId, abort);
+    try {
+      const hits = await backend.searchRepos(msg.query, abort.signal);
+      if (abort.signal.aborted) return;
+      this.post({ type: 'searchResults', requestId: msg.requestId, hits });
+    } catch (err) {
+      if (abort.signal.aborted) return;
+      const message = err instanceof Error ? err.message : String(err);
+      this.post({
+        type: 'searchResults',
+        requestId: msg.requestId,
+        hits: [],
+        note: message,
+      });
+    } finally {
+      if (this.searchAborts.get(msg.requestId) === abort) {
+        this.searchAborts.delete(msg.requestId);
+      }
+    }
+  }
+
+  private attachmentDescriptors(): AttachmentDescriptor[] {
+    return this.pendingAttachments.map(({ id, kind, label, content }) => ({
+      id,
+      kind,
+      label,
+      detail: `${content.length} chars`,
+    }));
+  }
+
+  private postAttachments(): void {
+    this.post({ type: 'attachments', items: this.attachmentDescriptors() });
+  }
+
+  private async handleAttach(msg: Extract<WebviewToHost, { type: 'attach' }>): Promise<void> {
+    let collected: { label: string; content: string }[];
+    try {
+      collected = await this.attachments.collect(msg.kind);
+    } catch (err) {
+      if (err instanceof AttachmentError) {
+        this.post({
+          type: 'error',
+          conversationId: this.store.activeId ?? '',
+          messageId: null,
+          message: err.message,
+          retryable: false,
+        });
+        return;
+      }
+      throw err;
+    }
+
+    const added: PendingAttachment[] = collected.map((item) => ({
+      id: this.newId(),
+      kind: msg.kind,
+      label: item.label,
+      content: item.content,
+    }));
+    const limited = applyLimits([...this.pendingAttachments, ...added]);
+    this.pendingAttachments.splice(0, this.pendingAttachments.length, ...limited);
+    this.postAttachments();
+  }
+
+  private handleRemoveAttachment(msg: Extract<WebviewToHost, { type: 'removeAttachment' }>): void {
+    const remaining = this.pendingAttachments.filter((item) => item.id !== msg.id);
+    this.pendingAttachments.splice(0, this.pendingAttachments.length, ...remaining);
+    this.postAttachments();
+  }
+
+  private async handleRetry(msg: Extract<WebviewToHost, { type: 'retry' }>): Promise<void> {
+    const fail = (message: string): void => {
+      this.post({
+        type: 'error',
+        conversationId: msg.conversationId,
+        messageId: null,
+        message,
+        retryable: false,
+      });
+    };
+
+    const conversation = this.store.get(msg.conversationId);
+    if (!conversation) {
+      fail('无法重试：未找到对话');
+      return;
+    }
+    const assistantIndex = conversation.messages.findIndex(
+      (m) => m.role === 'assistant' && m.id === msg.messageId,
+    );
+    if (assistantIndex === -1) {
+      fail('无法重试：未找到消息');
+      return;
+    }
+    let userIndex = -1;
+    for (let i = assistantIndex - 1; i >= 0; i--) {
+      if (conversation.messages[i].role === 'user') {
+        userIndex = i;
+        break;
+      }
+    }
+    if (userIndex === -1) {
+      fail('无法重试：未找到对应的问题');
+      return;
+    }
+    if (!conversation.repo) {
+      fail('无法重试：未设置仓库');
+      return;
+    }
+
+    this.abortInFlight(conversation.id);
+
+    const userMessage = conversation.messages[userIndex] as UserMessage;
+    const storedAttachments = userMessage.attachments ?? [];
+    const contextItems: PendingAttachment[] = storedAttachments.map((item, index) => ({
+      id: `${userMessage.id}-att-${index}`,
+      kind: item.kind,
+      label: item.label,
+      content: item.content,
+    }));
+    const context = buildContextBlock(contextItems);
+    const history = collectHistory(conversation.messages.slice(0, userIndex));
+    const thread = { ...conversation.thread };
+
+    await this.launchAsk({
+      conversation,
+      question: userMessage.text,
+      context,
+      history,
+      thread,
+      createdAt: Date.now(),
+    });
+  }
+
+  private async handleSetZreadToken(): Promise<void> {
+    const value = await this.ui.inputBox({ prompt: '输入 Zread Token', password: true });
+    const trimmed = value?.trim();
+    if (!trimmed) return;
+    await this.ui.storeZreadToken(trimmed);
+    this.post({ type: 'tokenStatus', set: true });
+  }
+
+  private async handleOpenReference(
+    msg: Extract<WebviewToHost, { type: 'openReference' }>,
+  ): Promise<void> {
+    let url =
+      `https://github.com/${encodeRepoSegments(msg.repo)}/blob/HEAD/${encodePathSegments(msg.path)}`;
+    if (msg.start !== null && msg.end !== null) {
+      url += `#L${msg.start}-L${msg.end}`;
+    } else if (msg.start !== null) {
+      url += `#L${msg.start}`;
+    }
+    await this.ui.openExternal(url);
+  }
+
+  private async handleOpenUrl(msg: Extract<WebviewToHost, { type: 'openUrl' }>): Promise<void> {
+    let parsed: URL;
+    try {
+      parsed = new URL(msg.url);
+    } catch {
+      return;
+    }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return;
+    }
+    await this.ui.openExternal(msg.url);
+  }
+
+  private async handleOpenSettings(): Promise<void> {
+    await this.ui.openSettings();
+  }
+
+  private handleNewConversation(msg: Extract<WebviewToHost, { type: 'newConversation' }>): void {
+    if (msg.backend !== undefined && !isBackendId(msg.backend)) {
+      this.postConfigError(this.store.activeId ?? '', INVALID_BACKEND_MESSAGE);
+      return;
+    }
+    if (msg.mode !== undefined && !isDeepWikiMode(msg.mode)) {
+      this.postConfigError(this.store.activeId ?? '', INVALID_MODE_MESSAGE);
+      return;
+    }
+    let repo = msg.repo;
+    if (repo !== undefined) {
+      try {
+        repo = normalizeRepo(repo);
+      } catch (err) {
+        if (err instanceof InvalidRepoError) {
+          this.post({
+            type: 'error',
+            conversationId: this.store.activeId ?? '',
+            messageId: null,
+            message: err.message,
+            retryable: false,
+          });
+          return;
+        }
+        throw err;
+      }
+    }
+    const conversation = this.store.create({
+      backend: msg.backend,
+      mode: msg.mode,
+      repo,
+    });
+    this.postConversationUpsert(conversation.id);
+    this.post({ type: 'activeChanged', activeId: conversation.id });
+    this.clearPendingAttachments();
+  }
+
+  private handleSelectConversation(msg: Extract<WebviewToHost, { type: 'selectConversation' }>): void {
+    if (this.store.get(msg.id)) {
+      this.store.setActive(msg.id);
+    }
+    this.post({ type: 'activeChanged', activeId: this.store.activeId });
+  }
+
+  private handleRenameConversation(msg: Extract<WebviewToHost, { type: 'renameConversation' }>): void {
+    const before = this.store.get(msg.id)?.title;
+    this.store.rename(msg.id, msg.title);
+    const after = this.store.get(msg.id);
+    if (after && after.title !== before) {
+      this.postConversationUpsert(after.id);
+    }
+  }
+
+  private handleDeleteConversation(msg: Extract<WebviewToHost, { type: 'deleteConversation' }>): void {
+    this.abortInFlight(msg.id);
+    this.store.remove(msg.id);
+    this.post({ type: 'conversationDeleted', id: msg.id, activeId: this.store.activeId });
+  }
+
+  private handleSetConfig(msg: Extract<WebviewToHost, { type: 'setConfig' }>): void {
+    if (msg.backend !== undefined && !isBackendId(msg.backend)) {
+      this.postConfigError(msg.conversationId, INVALID_BACKEND_MESSAGE);
+      return;
+    }
+    if (msg.mode !== undefined && !isDeepWikiMode(msg.mode)) {
+      this.postConfigError(msg.conversationId, INVALID_MODE_MESSAGE);
+      return;
+    }
+    let normalizedRepo: string | undefined;
+    if (msg.repo !== undefined) {
+      try {
+        normalizedRepo = normalizeRepo(msg.repo);
+      } catch (err) {
+        if (err instanceof InvalidRepoError) {
+          this.post({
+            type: 'error',
+            conversationId: msg.conversationId,
+            messageId: null,
+            message: err.message,
+            retryable: false,
+          });
+          return;
+        }
+        throw err;
+      }
+    }
+
+    const conversation = this.store.get(msg.conversationId) ?? this.store.getActive();
+    if (!conversation) {
+      const created = this.store.create({
+        backend: msg.backend,
+        mode: msg.mode,
+        repo: normalizedRepo,
+      });
+      this.postConversationUpsert(created.id);
+      this.post({ type: 'activeChanged', activeId: created.id });
+      return;
+    }
+
+    const merged = {
+      backend: msg.backend ?? conversation.backend,
+      mode: msg.mode ?? conversation.mode,
+      repo: normalizedRepo !== undefined ? normalizedRepo : conversation.repo,
+    };
+    const differs =
+      merged.backend !== conversation.backend ||
+      merged.mode !== conversation.mode ||
+      merged.repo !== conversation.repo;
+
+    if (differs && conversation.messages.length > 0) {
+      const created = this.store.create(merged);
+      this.postConversationUpsert(created.id);
+      this.post({ type: 'activeChanged', activeId: created.id });
+      return;
+    }
+
+    this.store.setConfig(conversation.id, merged);
+    this.postConversationUpsert(conversation.id);
+  }
+}
