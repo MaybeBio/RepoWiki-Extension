@@ -2,7 +2,7 @@
   "name": "repowiki-chat",
   "displayName": "RepoWiki Chat",
   "description": "Chat with DeepWiki, CodeWiki, and Zread wiki backends about any public GitHub repository.",
-  "version": "0.6.3",
+  "version": "0.6.4",
   "publisher": "repowiki",
   "repository": {
     "type": "git",

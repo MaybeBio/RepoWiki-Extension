@@ -4,6 +4,7 @@ import { normalizeRepo } from '../backends/repo';
 import type { BackendId, DeepWikiMode, Reference, RepoHit } from '../backends/types';
 import type { HostToWebview, WebviewToHost } from '../protocol/messages';
 import type { AssistantMessage, Conversation, Message } from '../state/types';
+import { resolveLink } from './links';
 import { enhanceCodeBlocks, renderMarkdown } from './markdown';
 
 declare function acquireVsCodeApi(): {
@@ -1389,27 +1390,6 @@ messagesEl.addEventListener('click', (ev) => {
   if (url) post({ type: 'openUrl', url });
 });
 
-function resolveLink(rawHref: string, conversation: Conversation | undefined): string | null {
-  if (/^https?:\/\//i.test(rawHref)) return rawHref;
-  if (/^mailto:/i.test(rawHref)) return null;
-  // CodeWiki links look like ](%2Fowner%2Frepo%2Fpath) or ](/owner/repo/...).
-  if (rawHref.startsWith('%2F') || rawHref.startsWith('%2f') || rawHref.startsWith('/')) {
-    let decoded = rawHref;
-    try {
-      decoded = decodeURIComponent(rawHref);
-    } catch {
-      // keep raw
-    }
-    if (decoded.startsWith('/')) return `https://github.com${decoded}`;
-    return null;
-  }
-  const repo = conversation?.repo;
-  if (!repo) return null;
-  const cleaned = rawHref.replace(/^\/+/, '');
-  if (conversation?.backend === 'zread') return `https://zread.ai/${repo}/${cleaned}`;
-  if (conversation?.backend === 'deepwiki') return `https://deepwiki.com/${repo}/${cleaned}`;
-  return `https://github.com/${repo}/blob/HEAD/${cleaned}`;
-}
 
 function postOpenReference(
   conversation: Conversation,
