@@ -791,8 +791,9 @@ export class ChatController {
   private async handleOpenReference(
     msg: Extract<WebviewToHost, { type: 'openReference' }>,
   ): Promise<void> {
+    const ref = msg.commit || 'HEAD';
     let url =
-      `https://github.com/${encodeRepoSegments(msg.repo)}/blob/HEAD/${encodePathSegments(msg.path)}`;
+      `https://github.com/${encodeRepoSegments(msg.repo)}/blob/${encodeURIComponent(ref)}/${encodePathSegments(msg.path)}`;
     if (msg.start !== null && msg.end !== null) {
       url += `#L${msg.start}-L${msg.end}`;
     } else if (msg.start !== null) {

@@ -3,12 +3,14 @@ import type { BackendId } from '../backends/types';
 export interface LinkContext {
   repo: string | null;
   backend: BackendId;
+  commit?: string;
 }
 
-function toGithubBlob(owner: string, repo: string, rest: string): string {
+function toGithubBlob(owner: string, repo: string, rest: string, commit?: string): string {
   const trimmed = rest.replace(/^\/+/, '');
+  const ref = commit || 'HEAD';
   return trimmed
-    ? `https://github.com/${owner}/${repo}/blob/HEAD/${trimmed}`
+    ? `https://github.com/${owner}/${repo}/blob/${ref}/${trimmed}`
     : `https://github.com/${owner}/${repo}`;
 }
 
@@ -39,7 +41,8 @@ export function resolveLink(rawHref: string, ctx?: LinkContext): string | null {
       const parts = decoded.slice(1).split('/');
       if (parts.length >= 3 && parts[2] !== 'blob' && parts[2] !== 'tree') {
         const [owner, repo, ...rest] = parts;
-        return toGithubBlob(owner, repo, rest.join('/'));
+        const matchingCommit = ctx?.repo === `${owner}/${repo}` ? ctx?.commit : undefined;
+        return toGithubBlob(owner, repo, rest.join('/'), matchingCommit);
       }
       return `https://github.com${decoded}`;
     }
@@ -63,10 +66,10 @@ export function resolveLink(rawHref: string, ctx?: LinkContext): string | null {
       /\.[A-Za-z0-9]+$/.test(pathPart) ||
       /^(src|lib|app|packages|docs?|tests?)\b/i.test(pathPart);
     if (looksLikeSourcePath) {
-      return toGithubBlob(owner, name, cleaned);
+      return toGithubBlob(owner, name, cleaned, ctx?.commit);
     }
     return `https://zread.ai/${repo}/${cleaned}`;
   }
 
-  return toGithubBlob(owner, name, cleaned);
+  return toGithubBlob(owner, name, cleaned, ctx?.commit);
 }

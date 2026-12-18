@@ -181,4 +181,15 @@ describe('codemapToMarkdown', () => {
     expect(codemapToMarkdown('{"foo": 1}')).toBeNull();
     expect(codemapToMarkdown('[1, 2, 3]')).toBeNull();
   });
+
+  it('captures commit sha from repo_context_ids', () => {
+    const ans = parseResponse(
+      {
+        repo_context_ids: ['v1.9.9.5/PUBLIC/facebook/react/bd1b10d8::main'],
+        response: [{ type: 'chunk', data: 'ok' }],
+      },
+      'q1',
+    );
+    expect(ans.thread).toEqual({ queryId: 'q1', commit: 'bd1b10d8' });
+  });
 });

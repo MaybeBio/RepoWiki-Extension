@@ -162,7 +162,7 @@ describe('CodeWikiBackend.ask', () => {
     expect(answer.thread).toEqual({});
     expect(events).toEqual([]);
 
-    const posts = postUrls(calls);
+    const posts = postUrls(calls).filter((u) => u.searchParams.get('rpcids') === 'EgIxfe');
     expect(posts).toHaveLength(1);
     const url = posts[0];
     expect(url.origin + url.pathname).toBe(
@@ -212,9 +212,10 @@ describe('CodeWikiBackend.ask', () => {
     );
     const answer = await backend.ask(req(), noop, signal);
     expect(answer.body).toBe('cached');
-    expect(calls).toHaveLength(1);
+    const posts = postUrls(calls).filter((u) => u.searchParams.get('rpcids') === 'EgIxfe');
+    expect(posts).toHaveLength(1);
     expect(calls[0].init?.method).toBe('POST');
-    const url = postUrls(calls)[0];
+    const url = posts[0];
     expect(url.searchParams.get('bl')).toBe('cached-bl');
     expect(url.searchParams.get('f.sid')).toBe('cached-sid');
   });
@@ -267,7 +268,7 @@ describe('CodeWikiBackend.ask', () => {
     });
     const answer = await backend.ask(req(), noop, signal);
     expect(answer.body).toBe('ok');
-    expect(posts).toBe(2);
+    expect(posts).toBe(3); // 2 EgIxfe attempts + best-effort commit lookup
     expect(sleeps).toHaveLength(1);
   });
 
@@ -389,7 +390,7 @@ describe('CodeWikiBackend.ask', () => {
     });
     const answer = await backend.ask(req(), noop, signal);
     expect(answer.body).toBe('ok');
-    expect(posts).toBe(2);
+    expect(posts).toBe(3); // 2 EgIxfe attempts + best-effort commit lookup
     expect(sleeps).toHaveLength(1);
   });
 
@@ -433,5 +434,24 @@ describe('CodeWikiBackend.ask', () => {
     expect(backend.id).toBe('codewiki');
     expect(backend.supportsSearch).toBe(false);
     expect(backend.supportsThread).toBe(false);
+  });
+
+  it('captures the wiki commit commit from the VSX6ub response', async () => {
+    const { backend } = makeBackend(
+      {
+        post: (call) => {
+          const body = String(call.init?.body ?? '');
+          const outer = JSON.parse(decodeURIComponent(body.slice('f.req='.length, -1)));
+          const rpc = outer[0][0][0];
+          if (rpc === 'VSX6ub') {
+            return new Response(boqFrame('VSX6ub', [[['owner/repo', 'abc1234'], []]]), { status: 200 });
+          }
+          return new Response(boqFrame('EgIxfe', ['answer']), { status: 200 });
+        },
+      },
+      { cache: new MemoryBootstrapStore() },
+    );
+    const answer = await backend.ask(req({ thread: {} }), noop, signal);
+    expect(answer.thread).toEqual({ commit: 'abc1234' });
   });
 });

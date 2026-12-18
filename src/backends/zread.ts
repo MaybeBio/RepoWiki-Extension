@@ -121,6 +121,7 @@ interface MetaCache {
   repoId: string;
   wikiId: string;
   pageId: string;
+  commit?: string;
 }
 
 function isAbortError(err: unknown): boolean {
@@ -319,6 +320,7 @@ export class ZreadBackend implements WikiBackend {
           thread: {
             talkId,
             parentMessageId: messageId || req.thread.parentMessageId,
+            ...(cache.commit ? { commit: cache.commit } : {}),
           },
         };
       } catch (err) {
@@ -388,7 +390,9 @@ export class ZreadBackend implements WikiBackend {
     }
 
     const pageId = await this.firstPage(req.repo, wikiId, req.lang, signal);
-    const cell: MetaCache = { repoId, wikiId, pageId };
+    const lastCommit = (info ?? {}).last_commit as Record<string, unknown> | undefined;
+    const commit = lastCommit && typeof lastCommit.hash === 'string' ? lastCommit.hash : undefined;
+    const cell: MetaCache = { repoId, wikiId, pageId, ...(commit ? { commit } : {}) };
     this.meta.set(req.repo, cell);
     return cell;
   }

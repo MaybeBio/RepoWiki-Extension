@@ -32,6 +32,7 @@ export class MemoryBootstrapStore implements BootstrapStore {
 const SITE = 'https://codewiki.google';
 const ENDPOINT = `${SITE}/_/BoqAngularSdlcAgentsUi/data/batchexecute`;
 const RPC_ID = 'EgIxfe';
+const WIKI_RPC_ID = 'VSX6ub';
 const BOOTSTRAP_TTL_MS = 6 * 60 * 60 * 1000;
 
 export const FALLBACK_BL = 'boq_sdlc-agents-ui_20260504.02_p0';
@@ -187,6 +188,7 @@ export class CodeWikiBackend implements WikiBackend {
   private readonly now: () => number;
   private readonly retries: number;
   private readonly delay: (ms: number) => Promise<void>;
+  private readonly commits = new Map<string, string>();
 
   constructor(deps: CodeWikiDeps = {}) {
     this.fetchImpl = deps.fetch ?? ((input, init) => fetch(input, init));
@@ -344,11 +346,31 @@ export class CodeWikiBackend implements WikiBackend {
     if (!Array.isArray(payload) || typeof payload[0] !== 'string') {
       throw new BackendError('EgIxfe response did not contain an answer string');
     }
+    const commit = await this.readCommitSha(req.repo, signal);
     return {
       body: payload[0],
       references: [],
       sources: [],
-      thread: {},
+      thread: commit ? { commit } : {},
     };
+  }
+
+  private async readCommitSha(repo: string, signal: AbortSignal): Promise<string | undefined> {
+    const cached = this.commits.get(repo);
+    if (cached) return cached;
+    try {
+      const inner = JSON.stringify([`https://github.com/${repo}`]);
+      const payload = await this.callBoq(WIKI_RPC_ID, repo, inner, signal);
+      const container = Array.isArray(payload) ? payload[0] : undefined;
+      const header = Array.isArray(container) ? container[0] : undefined;
+      const sha = Array.isArray(header) && typeof header[1] === 'string' ? header[1] : '';
+      if (sha) {
+        this.commits.set(repo, sha);
+        return sha;
+      }
+    } catch {
+      // commit metadata is best-effort; fall back to HEAD links
+    }
+    return undefined;
   }
 }

@@ -1386,7 +1386,7 @@ messagesEl.addEventListener('click', (ev) => {
   const messageEl = anchor.closest('.message');
   const messageId = messageEl instanceof HTMLElement ? messageEl.dataset.messageId : undefined;
   const found = messageId ? findAssistantMessage(messageId) : undefined;
-  const url = resolveLink(rawHref, found?.conversation);
+  const url = resolveLink(rawHref, found ? { ...found.conversation, commit: found.conversation.thread.commit } : undefined);
   if (url) post({ type: 'openUrl', url });
 });
 
@@ -1406,6 +1406,7 @@ function postOpenReference(
     path: ref.file_path,
     start: ref.range_start,
     end: ref.range_end,
+    ...(conversation.thread.commit ? { commit: conversation.thread.commit } : {}),
   });
 }
 

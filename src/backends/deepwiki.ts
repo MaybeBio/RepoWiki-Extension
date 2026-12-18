@@ -156,6 +156,7 @@ export function parseResponse(
 
   const summary = summaryParts.join('');
   const reasoning = reasoningParts.join('');
+  const commit = extractCommitSha(query);
   return {
     body,
     summary: summary || undefined,
@@ -163,8 +164,23 @@ export function parseResponse(
     references,
     sources,
     stats,
-    thread: { queryId: queryId ?? undefined },
+    thread: { queryId: queryId ?? undefined, ...(commit ? { commit } : {}) },
   };
+}
+
+/** Pull the indexed commit sha out of ``repo_context_ids`` (…/owner/repo/<sha>::branch). */
+function extractCommitSha(query: Record<string, unknown>): string | undefined {
+  const ids = query.repo_context_ids;
+  if (!Array.isArray(ids)) return undefined;
+  for (const id of ids) {
+    if (typeof id !== 'string') continue;
+    const beforeBranch = id.split('::', 1)[0];
+    const slash = beforeBranch.lastIndexOf('/');
+    if (slash === -1) continue;
+    const sha = beforeBranch.slice(slash + 1);
+    if (/^[0-9a-f]{7,40}$/i.test(sha)) return sha;
+  }
+  return undefined;
 }
 
 /** Render a codemap JSON blob as readable Markdown, or null when not a codemap. */

@@ -46,4 +46,21 @@ describe('resolveLink', () => {
       }),
     ).toBe('https://deepwiki.com/facebook/react/11-fiber-architecture-overview');
   });
+
+  it('uses the wiki commit sha when present', () => {
+    expect(
+      resolveLink('packages/f.js#L10', {
+        repo: 'facebook/react',
+        backend: 'zread',
+        commit: 'abc1234',
+      }),
+    ).toBe('https://github.com/facebook/react/blob/abc1234/packages/f.js#L10');
+    expect(
+      resolveLink('%2Ffacebook%2Freact%2Fpackages%2Ff.js%23L10', {
+        repo: 'facebook/react',
+        backend: 'codewiki',
+        commit: 'abc1234',
+      }),
+    ).toBe('https://github.com/facebook/react/blob/abc1234/packages/f.js#L10');
+  });
 });
