@@ -13,6 +13,8 @@ export type WebviewToHost =
   | { type: 'setConfig'; conversationId: string; backend?: BackendId; mode?: DeepWikiMode; repo?: string }
   | { type: 'searchRepos'; requestId: string; backend: BackendId; query: string }
   | { type: 'attach'; kind: AttachmentKind }
+  | { type: 'listFiles'; requestId: string }
+  | { type: 'attachFiles'; paths: string[] }
   | { type: 'removeAttachment'; id: string }
   | { type: 'openReference'; repo: string; path: string; start: number | null; end: number | null }
   | { type: 'openUrl'; url: string }
@@ -32,4 +34,5 @@ export type HostToWebview =
   | { type: 'cancelled'; conversationId: string; messageId: string }
   | { type: 'attachments'; items: AttachmentDescriptor[] }
   | { type: 'searchResults'; requestId: string; hits: RepoHit[]; note?: string }
+  | { type: 'workspaceFiles'; requestId: string; files: string[]; note?: string }
   | { type: 'tokenStatus'; set: boolean };

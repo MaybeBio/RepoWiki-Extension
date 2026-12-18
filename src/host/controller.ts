@@ -48,6 +48,8 @@ export interface HostUi {
 
 export interface AttachmentProvider {
   collect(kind: AttachmentKind): Promise<{ label: string; content: string }[]>;
+  listFiles?(): Promise<string[]>;
+  collectPaths?(paths: string[]): Promise<{ label: string; content: string }[]>;
 }
 
 export interface ControllerConfig {
@@ -210,6 +212,12 @@ export class ChatController {
         return;
       case 'attach':
         await this.handleAttach(msg);
+        return;
+      case 'listFiles':
+        await this.handleListFiles(msg);
+        return;
+      case 'attachFiles':
+        await this.handleAttachFiles(msg);
         return;
       case 'removeAttachment':
         this.handleRemoveAttachment(msg);
@@ -645,6 +653,55 @@ export class ChatController {
     const added: PendingAttachment[] = collected.map((item) => ({
       id: this.newId(),
       kind: msg.kind,
+      label: item.label,
+      content: item.content,
+    }));
+    const limited = applyLimits([...this.pendingAttachments, ...added], this.config.getAttachmentLimits?.());
+    this.pendingAttachments.splice(0, this.pendingAttachments.length, ...limited);
+    this.postAttachments();
+  }
+
+  private async handleListFiles(msg: Extract<WebviewToHost, { type: 'listFiles' }>): Promise<void> {
+    if (!this.attachments.listFiles) {
+      this.post({ type: 'workspaceFiles', requestId: msg.requestId, files: [], note: 'File listing is not available' });
+      return;
+    }
+    try {
+      const files = await this.attachments.listFiles();
+      this.post({ type: 'workspaceFiles', requestId: msg.requestId, files });
+    } catch (err) {
+      if (err instanceof AttachmentError) {
+        this.post({ type: 'workspaceFiles', requestId: msg.requestId, files: [], note: err.message });
+        return;
+      }
+      throw err;
+    }
+  }
+
+  private async handleAttachFiles(msg: Extract<WebviewToHost, { type: 'attachFiles' }>): Promise<void> {
+    if (!this.attachments.collectPaths) {
+      this.post({
+        type: 'error', conversationId: this.store.activeId ?? '', messageId: null,
+        message: 'File selection is not available', retryable: false,
+      });
+      return;
+    }
+    let collected: { label: string; content: string }[];
+    try {
+      collected = await this.attachments.collectPaths(msg.paths);
+    } catch (err) {
+      if (err instanceof AttachmentError) {
+        this.post({
+          type: 'error', conversationId: this.store.activeId ?? '', messageId: null,
+          message: err.message, retryable: false,
+        });
+        return;
+      }
+      throw err;
+    }
+    const added: PendingAttachment[] = collected.map((item) => ({
+      id: this.newId(),
+      kind: 'files',
       label: item.label,
       content: item.content,
     }));

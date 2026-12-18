@@ -6,7 +6,7 @@ import { AttachmentError } from './types';
 import type { AttachmentKind } from './types';
 
 const MAX_FILE_BYTES = 512 * 1024;
-const MAX_FILES = 3000;
+const MAX_FILES = 20000;
 const MAX_TREE_FILES = 2000;
 const DIFF_TIMEOUT_MS = 10000;
 const DIFF_MAX_BUFFER = 5 * 1024 * 1024;
@@ -91,30 +91,27 @@ export class VscodeAttachmentProvider implements AttachmentProvider {
     ];
   }
 
-  private async collectFiles(): Promise<{ label: string; content: string }[]> {
+  async listFiles(): Promise<string[]> {
     requireWorkspaceFolder();
     const uris = await vscode.workspace.findFiles('**/*', EXCLUDED_GLOBS, MAX_FILES);
-    const items = uris.map((uri) => ({
-      label: vscode.workspace.asRelativePath(uri, false),
-      description: uri.fsPath,
-      uri,
-    }));
-    const picked = await vscode.window.showQuickPick(items, { canPickMany: true });
-    if (!picked || picked.length === 0) {
-      throw new AttachmentError(NO_FILES_MESSAGE);
-    }
+    return uris.map((uri) => vscode.workspace.asRelativePath(uri, false)).sort();
+  }
 
+  async collectPaths(paths: string[]): Promise<{ label: string; content: string }[]> {
+    const folder = requireWorkspaceFolder();
+    if (paths.length === 0) throw new AttachmentError(NO_FILES_MESSAGE);
     const decoder = new TextDecoder('utf-8', { fatal: false });
     const results: { label: string; content: string }[] = [];
     const skipped: string[] = [];
-    for (const item of picked) {
-      const stat = await vscode.workspace.fs.stat(item.uri);
+    for (const rel of paths) {
+      const uri = vscode.Uri.joinPath(folder.uri, rel);
+      const stat = await vscode.workspace.fs.stat(uri);
       if (stat.size > MAX_FILE_BYTES) {
-        skipped.push(item.label);
+        skipped.push(rel);
         continue;
       }
-      const bytes = await vscode.workspace.fs.readFile(item.uri);
-      results.push({ label: item.label, content: decoder.decode(bytes) });
+      const bytes = await vscode.workspace.fs.readFile(uri);
+      results.push({ label: rel, content: decoder.decode(bytes) });
     }
     if (skipped.length > 0) {
       void vscode.window.showWarningMessage(`Skipped files over 512KB: ${skipped.join(', ')}`);
@@ -123,6 +120,16 @@ export class VscodeAttachmentProvider implements AttachmentProvider {
       throw new AttachmentError('All selected files exceed 512KB');
     }
     return results;
+  }
+
+  private async collectFiles(): Promise<{ label: string; content: string }[]> {
+    const files = await this.listFiles();
+    const items = files.map((label) => ({ label }));
+    const picked = await vscode.window.showQuickPick(items, { canPickMany: true });
+    if (!picked || picked.length === 0) {
+      throw new AttachmentError(NO_FILES_MESSAGE);
+    }
+    return this.collectPaths(picked.map((item) => item.label));
   }
 
   private async collectTree(): Promise<{ label: string; content: string }[]> {
