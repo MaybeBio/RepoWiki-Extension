@@ -470,4 +470,38 @@ describe('ZreadBackend', () => {
     expect(messageModel).toBe('glm-5.3-flash');
     expect(answer.body).toBe('hi');
   });
+
+  it('re-detects the model when a configured model is rejected', async () => {
+    const models: string[] = [];
+    const fetchMock = makeFetch((url, init) => {
+      if (url.includes('/api/v1/chat/model')) {
+        return jsonResponse({ code: 0, data: [{ id: 'glm-5.3-flash' }] });
+      }
+      if (url.includes('/api/v1/repo/github/')) {
+        return jsonResponse({ code: 0, data: { repo_id: 'r1', wiki_id: 'w1' } });
+      }
+      if (url.includes('/api/v1/wiki/')) {
+        return jsonResponse({ code: 0, data: { pages: [{ page_id: 'p1', order: 1 }] } });
+      }
+      if (init?.method === 'POST' && url.endsWith('/api/v1/talk')) {
+        return jsonResponse({ code: 0, data: { talk_id: 't1' } });
+      }
+      if (init?.method === 'POST' && url.includes('/api/v1/talk/') && url.endsWith('/message')) {
+        const model = postedBody(init).model as string;
+        models.push(model);
+        if (model === 'glm-5.1') return jsonResponse({ code: 1004, msg: 'no permission' });
+        return sseResponse(ANSWER_SSE);
+      }
+      throw new Error(`unexpected fetch ${url}`);
+    });
+
+    const backend = makeBackend(fetchMock);
+    const answer = await backend.ask(
+      req({ model: 'glm-5.1', thread: { talkId: 't1' } }),
+      () => {},
+      new AbortController().signal,
+    );
+    expect(models).toEqual(['glm-5.1', 'glm-5.3-flash']);
+    expect(answer.body).toBe('hi');
+  });
 });

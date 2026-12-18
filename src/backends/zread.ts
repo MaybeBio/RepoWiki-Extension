@@ -319,16 +319,22 @@ export class ZreadBackend implements WikiBackend {
           },
         };
       } catch (err) {
-        // A rejected model (the server retired it) → re-detect once and retry.
-        if (
-          !modelRetried &&
-          !(req.model && req.model.trim()) &&
-          err instanceof ModelRejectedError
-        ) {
+        // A rejected model (the server retired it, e.g. a stale value in
+        // settings) → re-detect once and retry with the current model.
+        if (!modelRetried && err instanceof ModelRejectedError) {
           modelRetried = true;
           this.detectedModel = undefined;
-          model = await this.resolveModel(req.model, req.token, signal);
-          continue;
+          const next = await this.resolveModel(undefined, req.token, signal);
+          if (next !== model) {
+            model = next;
+            continue;
+          }
+        }
+        if (err instanceof ModelRejectedError) {
+          const hint = req.model && req.model.trim()
+            ? ' Clear repowiki.zreadModel to auto-detect the current model.'
+            : '';
+          throw new BackendError(`${err.message} (model "${model}").${hint}`);
         }
         throw err;
       }

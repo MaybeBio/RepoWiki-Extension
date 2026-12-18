@@ -1,4 +1,7 @@
 import { randomBytes } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import * as vscode from 'vscode';
 import { VscodeAttachmentProvider } from '../attachments/collect';
 import { CodeWikiBackend } from '../backends/codewiki';
@@ -71,7 +74,16 @@ export class RepoWikiViewProvider implements vscode.WebviewViewProvider {
         const fromSettings = vscode.workspace
           .getConfiguration('repowiki')
           .get<string>('zreadToken', '');
-        return fromSettings.trim() || undefined;
+        if (fromSettings.trim()) return fromSettings.trim();
+        const fromEnv = process.env.ZREAD_TOKEN?.trim();
+        if (fromEnv) return fromEnv;
+        try {
+          const fromFile = (await readFile(join(homedir(), '.zread_token'), 'utf8')).trim();
+          if (fromFile) return fromFile;
+        } catch {
+          // no ~/.zread_token file
+        }
+        return undefined;
       },
       storeZreadToken: async (value) => {
         await this.context.secrets.store(TOKEN_KEY, value);
