@@ -21,12 +21,12 @@ function post(message: WebviewToHost): void {
 interface UiState {
   conversations: Conversation[];
   activeId: string | null;
+  view: 'home' | 'chat';
   backend: BackendId;
   mode: DeepWikiMode;
   repoInput: string;
   repo: string | null;
   repoError: string | undefined;
-  historyOpen: boolean;
   searchHits: RepoHit[];
   searchOpen: boolean;
   searchNote?: string;
@@ -42,12 +42,12 @@ interface UiState {
 const state: UiState = {
   conversations: [],
   activeId: null,
+  view: 'home',
   backend: 'deepwiki',
   mode: 'fast',
   repoInput: '',
   repo: null,
   repoError: undefined,
-  historyOpen: false,
   searchHits: [],
   searchOpen: false,
   searchNote: undefined,
@@ -121,22 +121,25 @@ const shell = el('div', 'app-shell');
 appRoot.appendChild(shell);
 
 const topbar = el('header', 'topbar');
+const backBtn = el('button', 'btn icon back-btn', '←');
+backBtn.type = 'button';
+backBtn.title = '返回';
 const titleEl = el('div', 'topbar-title', 'RepoWiki Chat');
 const topbarActions = el('div', 'topbar-actions');
-const historyToggleBtn = el('button', 'btn ghost history-toggle', '☰ 历史 0');
-historyToggleBtn.type = 'button';
-const newConvBtn = el('button', 'btn ghost new-conv', '＋ 新对话');
+const newConvBtn = el('button', 'btn ghost new-conv', '＋');
 newConvBtn.type = 'button';
+newConvBtn.title = '新对话';
 const settingsBtn = el('button', 'btn icon settings-btn', '⚙');
 settingsBtn.type = 'button';
 settingsBtn.title = '设置';
-topbarActions.append(historyToggleBtn, newConvBtn, settingsBtn);
-topbar.append(titleEl, topbarActions);
+topbarActions.append(newConvBtn, settingsBtn);
+topbar.append(backBtn, titleEl, topbarActions);
 
-const historyPanel = el('section', 'history-panel');
-historyPanel.hidden = true;
+const homeView = el('section', 'home-view');
 const historyList = el('div', 'history-list');
-historyPanel.appendChild(historyList);
+homeView.appendChild(historyList);
+
+const chatView = el('section', 'chat-view');
 
 const selectors = el('section', 'selectors');
 const selectorRow = el('div', 'selector-row');
@@ -218,7 +221,8 @@ sendBtn.type = 'button';
 composerRow.append(attachWrap, inputEl, sendBtn);
 composer.append(attachmentChipsEl, composerRow);
 
-shell.append(topbar, historyPanel, selectors, bannerArea, messagesEl, composer);
+chatView.append(selectors, bannerArea, messagesEl, composer);
+shell.append(topbar, homeView, chatView);
 
 // ---------------------------------------------------------------------------
 // State helpers
@@ -277,23 +281,38 @@ function formatRepoHit(hit: RepoHit): string {
   return text;
 }
 
+function formatRelativeTime(ts: number): string {
+  const diff = Date.now() - ts;
+  const minutes = Math.floor(diff / 60000);
+  if (minutes < 1) return '刚刚';
+  if (minutes < 60) return `${minutes} 分钟前`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} 小时前`;
+  const days = Math.floor(hours / 24);
+  if (days < 30) return `${days} 天前`;
+  return new Date(ts).toLocaleDateString();
+}
+
 // ---------------------------------------------------------------------------
 // Rendering
 // ---------------------------------------------------------------------------
 
 function renderHeader(): void {
-  historyToggleBtn.textContent = `☰ 历史 ${state.conversations.length}`;
+  const conversation = getActiveConversation();
+  backBtn.hidden = state.view !== 'chat';
+  titleEl.textContent =
+    state.view === 'chat' && conversation ? conversation.title : 'RepoWiki Chat';
 }
 
 function renderHistory(): void {
-  historyPanel.hidden = !state.historyOpen;
   historyList.textContent = '';
-  if (state.conversations.length === 0) {
+  const conversations = [...state.conversations].sort((a, b) => b.updatedAt - a.updatedAt);
+  if (conversations.length === 0) {
     historyList.appendChild(el('div', 'history-empty', '暂无历史对话'));
     return;
   }
 
-  for (const conversation of state.conversations) {
+  for (const conversation of conversations) {
     const item = el('div', 'history-item');
     if (conversation.id === state.activeId) item.classList.add('active');
 
@@ -343,6 +362,8 @@ function renderHistory(): void {
         BACKEND_LABELS[conversation.backend],
       );
       main.appendChild(badge);
+      const date = el('span', 'history-date', formatRelativeTime(conversation.updatedAt));
+      main.appendChild(date);
       main.addEventListener('click', () => {
         pendingDeleteId = null;
         editingHistoryId = null;
@@ -513,12 +534,18 @@ function buildMessageElement(message: Message): HTMLElement {
   }
 
   const references = Array.isArray(message.references) ? message.references : [];
+  const isStreaming = message.status === 'streaming' || state.streaming.has(message.id);
   const markdownEl = el('div', 'markdown-body');
-  markdownEl.innerHTML = renderMarkdown(message.body ?? '', references.length);
-  enhanceCodeBlocks(markdownEl);
+  if (isStreaming) {
+    // Render raw text while streaming for smooth, low-latency updates; the
+    // markdown pass (citations, code blocks, copy buttons) runs once on settle.
+    markdownEl.textContent = message.body ?? '';
+  } else {
+    markdownEl.innerHTML = renderMarkdown(message.body ?? '', references.length);
+    enhanceCodeBlocks(markdownEl);
+  }
   bubble.appendChild(markdownEl);
 
-  const isStreaming = message.status === 'streaming' || state.streaming.has(message.id);
   if (isStreaming) {
     bubble.appendChild(el('span', 'streaming-caret', '▍'));
     const statusText = streamStatuses.get(message.id);
@@ -649,6 +676,8 @@ function renderAll(): void {
   renderAttachments();
   renderAttachMenu();
   updateComposerState();
+  homeView.hidden = state.view !== 'home';
+  chatView.hidden = state.view !== 'chat';
 }
 
 // ---------------------------------------------------------------------------
@@ -899,7 +928,7 @@ function handleHydrate(msg: Extract<HostToWebview, { type: 'hydrate' }>): void {
   latestSearchRequestId = null;
   highlightedHitIndex = -1;
   state.attachMenuOpen = false;
-  state.historyOpen = false;
+  state.view = 'home';
   state.banner = undefined;
   editingHistoryId = null;
   pendingDeleteId = null;
@@ -960,6 +989,7 @@ function handleConversationDeleted(
 function handleActiveChanged(msg: Extract<HostToWebview, { type: 'activeChanged' }>): void {
   state.activeId = msg.activeId;
   if (msg.activeId) {
+    state.view = 'chat';
     syncSelectorsFromActive(true);
   } else {
     cancelSearchTimer();
@@ -1125,10 +1155,11 @@ function onHostMessage(msg: HostToWebview): void {
 // Event wiring
 // ---------------------------------------------------------------------------
 
-historyToggleBtn.addEventListener('click', () => {
-  state.historyOpen = !state.historyOpen;
-  renderHeader();
-  renderHistory();
+backBtn.addEventListener('click', () => {
+  state.view = 'home';
+  cancelSearchTimer();
+  resetSearchState();
+  renderAll();
 });
 
 newConvBtn.addEventListener('click', () => {

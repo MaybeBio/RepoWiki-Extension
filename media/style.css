@@ -146,16 +146,26 @@ body {
   font-size: 0.9em;
 }
 
-/* History panel */
-.history-panel {
-  flex: 0 0 auto;
-  max-height: 220px;
+/* Home view (history list) */
+.home-view {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 4px 6px;
+  padding: 8px 10px;
+}
+
+.chat-view {
+  flex: 1 1 auto;
+  min-height: 0;
   min-width: 0;
-  background: var(--vscode-editor-background, transparent);
-  border-bottom: 1px solid var(--vscode-panel-border, transparent);
+  display: flex;
+  flex-direction: column;
+}
+
+.back-btn {
+  flex: 0 0 auto;
 }
 
 .history-list {
@@ -213,6 +223,13 @@ body {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.history-date {
+  flex: 0 0 auto;
+  font-size: 0.8em;
+  color: var(--vscode-descriptionForeground);
   white-space: nowrap;
 }
 
@@ -478,23 +495,26 @@ textarea:focus {
   min-width: 0;
   max-width: 100%;
   padding: 8px 10px;
-  border-radius: 6px;
+  border-radius: 8px;
   overflow-wrap: anywhere;
   word-break: break-word;
 }
 
 .message.user .bubble {
-  max-width: 88%;
-  background: var(--vscode-button-background, var(--vscode-editorWidget-background));
-  color: var(--vscode-button-foreground, var(--vscode-foreground));
+  max-width: 85%;
+  padding: 6px 10px;
+  background: color-mix(in srgb, var(--vscode-textLink-foreground, #3794ff) 9%, transparent);
+  border: 1px solid color-mix(in srgb, var(--vscode-textLink-foreground, #3794ff) 22%, transparent);
+  color: var(--vscode-foreground);
   white-space: pre-wrap;
 }
 
 .message.assistant .bubble {
   width: 100%;
-  background: var(--vscode-editor-background);
+  padding: 2px 2px 2px 0;
+  background: transparent;
   color: var(--vscode-foreground);
-  border: 1px solid var(--vscode-panel-border, transparent);
+  border: none;
 }
 
 .user-text {
