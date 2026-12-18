@@ -238,6 +238,29 @@ export class ZreadBackend implements WikiBackend {
     return hits;
   }
 
+  async getCommitRef(repo: string, signal: AbortSignal): Promise<string | undefined> {
+    const cached = this.meta.get(repo)?.commit;
+    if (cached) return cached;
+    try {
+      const { owner, name } = splitRepo(repo);
+      const info = (await this.requestJson('GET', `/api/v1/repo/github/${owner}/${name}`, {
+        lang: 'en',
+        signal,
+      })) as Record<string, unknown> | undefined;
+      const lastCommit = (info ?? {}).last_commit as Record<string, unknown> | undefined;
+      const hash =
+        lastCommit && typeof lastCommit.hash === 'string' && lastCommit.hash
+          ? lastCommit.hash
+          : undefined;
+      if (!hash) return undefined;
+      const cell = this.meta.get(repo);
+      if (cell) cell.commit = hash;
+      return hash;
+    } catch {
+      return undefined;
+    }
+  }
+
   async ask(
     req: AskRequest,
     onEvent: (e: AskEvent) => void,

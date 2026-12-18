@@ -331,6 +331,10 @@ export class CodeWikiBackend implements WikiBackend {
     );
   }
 
+  async getCommitRef(repo: string, signal: AbortSignal): Promise<string | undefined> {
+    return this.readCommitSha(repo, signal);
+  }
+
   async ask(
     req: AskRequest,
     _onEvent: (e: AskEvent) => void,

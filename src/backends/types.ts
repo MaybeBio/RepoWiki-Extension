@@ -21,5 +21,7 @@ export interface RepoHit { repo: string; language?: string; stars?: number; desc
 export interface WikiBackend {
   id: BackendId; supportsSearch: boolean; supportsThread: boolean;
   searchRepos?(q: string, signal: AbortSignal): Promise<RepoHit[]>;
+  /** Best-effort commit ref the wiki was indexed at (for GitHub source links). */
+  getCommitRef?(repo: string, signal: AbortSignal): Promise<string | undefined>;
   ask(req: AskRequest, onEvent: (e: AskEvent) => void, signal: AbortSignal): Promise<AskedAnswer>;
 }

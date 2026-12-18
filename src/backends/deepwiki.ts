@@ -174,13 +174,19 @@ function extractCommitSha(query: Record<string, unknown>): string | undefined {
   if (!Array.isArray(ids)) return undefined;
   for (const id of ids) {
     if (typeof id !== 'string') continue;
-    const beforeBranch = id.split('::', 1)[0];
-    const slash = beforeBranch.lastIndexOf('/');
-    if (slash === -1) continue;
-    const sha = beforeBranch.slice(slash + 1);
-    if (/^[0-9a-f]{7,40}$/i.test(sha)) return sha;
+    const sha = shortShaFromIndexId(id);
+    if (sha) return sha;
   }
   return undefined;
+}
+
+/** Extract the trailing commit sha from an index id (…/owner/repo/<sha>::branch). */
+function shortShaFromIndexId(id: string): string | undefined {
+  const beforeBranch = id.split('::')[0];
+  const slash = beforeBranch.lastIndexOf('/');
+  if (slash === -1) return undefined;
+  const sha = beforeBranch.slice(slash + 1);
+  return /^[0-9a-f]{7,40}$/i.test(sha) ? sha : undefined;
 }
 
 /** Render a codemap JSON blob as readable Markdown, or null when not a codemap. */
@@ -309,6 +315,29 @@ export class DeepWikiBackend implements WikiBackend {
       hits.push(hit);
     }
     return hits;
+  }
+
+  async getCommitRef(repo: string, signal: AbortSignal): Promise<string | undefined> {
+    try {
+      const url = `${this.apiBase}/ada/list_public_indexes?search_repo=${encodeURIComponent(repo)}`;
+      const resp = await this.doFetch(url, undefined, signal);
+      if (!resp.ok) return undefined;
+      const data = await this.readJson(resp, signal);
+      const indices =
+        data && typeof data === 'object' && Array.isArray((data as { indices?: unknown }).indices)
+          ? (data as { indices: unknown[] }).indices
+          : [];
+      for (const entry of indices) {
+        if (!entry || typeof entry !== 'object') continue;
+        const item = entry as Record<string, unknown>;
+        if (item.repo_name !== repo || typeof item.id !== 'string') continue;
+        const sha = shortShaFromIndexId(item.id);
+        if (sha) return sha;
+      }
+    } catch {
+      // best-effort only
+    }
+    return undefined;
   }
 
   async ask(

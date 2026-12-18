@@ -505,3 +505,26 @@ describe('ZreadBackend', () => {
     expect(answer.body).toBe('hi');
   });
 });
+describe('ZreadBackend.getCommitRef', () => {
+  it('returns last_commit.hash from repo metadata', async () => {
+    const fetchMock = makeFetch((url) => {
+      expect(url).toContain('/api/v1/repo/github/Junjie-Zhu/IDPFold2');
+      return jsonResponse({
+        code: 0,
+        data: { repo_id: 'r1', wiki_id: 'w1', last_commit: { hash: '17694da47dc137985f776f8e844831d25e691e92' } },
+      });
+    });
+    const sha = await makeBackend(fetchMock).getCommitRef(
+      'Junjie-Zhu/IDPFold2',
+      new AbortController().signal,
+    );
+    expect(sha).toBe('17694da47dc137985f776f8e844831d25e691e92');
+  });
+
+  it('returns undefined when metadata has no last_commit or the request fails', async () => {
+    const noCommit = makeFetch(() => jsonResponse({ code: 0, data: { repo_id: 'r1', wiki_id: 'w1' } }));
+    expect(await makeBackend(noCommit).getCommitRef('a/b', new AbortController().signal)).toBeUndefined();
+    const failed = makeFetch(() => jsonResponse({ code: 1, msg: 'nope' }, 500));
+    expect(await makeBackend(failed).getCommitRef('a/b', new AbortController().signal)).toBeUndefined();
+  });
+});

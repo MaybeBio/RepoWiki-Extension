@@ -485,3 +485,29 @@ describe('DeepWikiBackend.searchRepos', () => {
     ).rejects.toThrow('invalid JSON response from DeepWiki');
   });
 });
+
+describe('DeepWikiBackend.getCommitRef', () => {
+  it('extracts the indexed commit sha from the matching index id', async () => {
+    const fetchMock = makeFetch((url) => {
+      expect(url).toContain('/ada/list_public_indexes?search_repo=Junjie-Zhu%2FIDPFold2');
+      return jsonResponse({
+        indices: [
+          { repo_name: 'other/repo', id: 'v1/PUBLIC/other/repo/aaaaaaaa' },
+          { repo_name: 'Junjie-Zhu/IDPFold2', id: 'v1.9.9.5/PUBLIC/Junjie-Zhu/IDPFold2/5315b279::main' },
+        ],
+      });
+    });
+    const sha = await makeBackend(fetchMock).getCommitRef(
+      'Junjie-Zhu/IDPFold2',
+      new AbortController().signal,
+    );
+    expect(sha).toBe('5315b279');
+  });
+
+  it('returns undefined when the repo is missing, id is invalid, or fetch fails', async () => {
+    const missing = makeFetch(() => jsonResponse({ indices: [{ repo_name: 'a/b', id: 'v1/a/b/not-a-sha' }] }));
+    expect(await makeBackend(missing).getCommitRef('a/b', new AbortController().signal)).toBeUndefined();
+    const failed = makeFetch(() => jsonResponse({}, 500));
+    expect(await makeBackend(failed).getCommitRef('a/b', new AbortController().signal)).toBeUndefined();
+  });
+});

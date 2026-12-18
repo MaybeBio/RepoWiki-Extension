@@ -39,6 +39,7 @@ class FakeBackend implements WikiBackend {
   supportsSearch = false;
   readonly supportsThread = true;
   searchRepos?: (q: string, signal: AbortSignal) => Promise<RepoHit[]>;
+  getCommitRef?: (repo: string, signal: AbortSignal) => Promise<string | undefined>;
   readonly calls: AskCall[] = [];
   autoCancel = true;
   private readonly handlers: ((call: AskCall) => void)[] = [];
@@ -73,6 +74,7 @@ class FakeUi implements HostUi {
   inputCalls: { prompt: string; password?: boolean; placeHolder?: string; value?: string }[] = [];
   storedTokens: string[] = [];
   openExternalCalls: string[] = [];
+  openUrlCalls: string[] = [];
   openSettingsCalls = 0;
   logs: string[] = [];
   async inputBox(opts: {
@@ -89,6 +91,9 @@ class FakeUi implements HostUi {
   }
   async openExternal(url: string): Promise<void> {
     this.openExternalCalls.push(url);
+  }
+  async openUrl(url: string): Promise<void> {
+    this.openUrlCalls.push(url);
   }
   async openSettings(): Promise<void> {
     this.openSettingsCalls++;
@@ -507,12 +512,60 @@ describe('ChatController token and references', () => {
       start: 1,
       end: 2,
     });
-    expect(h.ui.openExternalCalls).toEqual([
+    expect(h.ui.openUrlCalls).toEqual([
       'https://github.com/a/b/blob/HEAD/src/a.ts#L10-L20',
       'https://github.com/a/b/blob/HEAD/src/a.ts#L5',
       'https://github.com/a/b/blob/HEAD/src/a.ts',
       'https://github.com/a%20b/c/blob/HEAD/dir/with%20space/%23frag.ts#L1-L2',
     ]);
+    expect(h.ui.openExternalCalls).toEqual([]);
+  });
+
+  it('openReference prefers the wiki-indexed commit and caches the lookup', async () => {
+    const h = makeHarness();
+    let lookups = 0;
+    h.backends.deepwiki.getCommitRef = async (repo) => {
+      lookups += 1;
+      expect(repo).toBe('Junjie-Zhu/IDPFold2');
+      return '5315b279';
+    };
+    await h.controller.handleMessage({
+      type: 'openReference',
+      repo: 'Junjie-Zhu/IDPFold2',
+      path: 'Junjie-Zhu/IDPFold2: scripts/process_training_trajs.py',
+      start: 18,
+      end: 31,
+      backend: 'deepwiki',
+    });
+    await h.controller.handleMessage({
+      type: 'openReference',
+      repo: 'Junjie-Zhu/IDPFold2',
+      path: 'src/train.py',
+      start: null,
+      end: null,
+      backend: 'deepwiki',
+    });
+    expect(lookups).toBe(1);
+    expect(h.ui.openUrlCalls).toEqual([
+      'https://github.com/Junjie-Zhu/IDPFold2/blob/5315b279/scripts/process_training_trajs.py#L18-L31',
+      'https://github.com/Junjie-Zhu/IDPFold2/blob/5315b279/src/train.py',
+    ]);
+  });
+
+  it('openReference falls back to HEAD when the commit lookup fails', async () => {
+    const h = makeHarness();
+    h.backends.zread.getCommitRef = async () => {
+      throw new Error('offline');
+    };
+    await h.controller.handleMessage({
+      type: 'openReference',
+      repo: 'a/b',
+      path: 'src/a.ts',
+      start: 1,
+      end: 2,
+      backend: 'zread',
+    });
+    expect(h.ui.openUrlCalls).toEqual(['https://github.com/a/b/blob/HEAD/src/a.ts#L1-L2']);
   });
 
   it('openUrl only forwards http(s)', async () => {
@@ -520,11 +573,12 @@ describe('ChatController token and references', () => {
     await h.controller.handleMessage({ type: 'openUrl', url: 'javascript:alert(1)' });
     await h.controller.handleMessage({ type: 'openUrl', url: 'file:///etc/passwd' });
     await h.controller.handleMessage({ type: 'openUrl', url: 'not a url' });
+    expect(h.ui.openUrlCalls).toEqual([]);
     expect(h.ui.openExternalCalls).toEqual([]);
 
     await h.controller.handleMessage({ type: 'openUrl', url: 'https://x.test/p' });
     await h.controller.handleMessage({ type: 'openUrl', url: 'http://x.test/p' });
-    expect(h.ui.openExternalCalls).toEqual(['https://x.test/p', 'http://x.test/p']);
+    expect(h.ui.openUrlCalls).toEqual(['https://x.test/p', 'http://x.test/p']);
   });
 
   it('openSettings calls ui.openSettings', async () => {

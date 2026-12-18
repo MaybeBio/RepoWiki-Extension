@@ -16,7 +16,7 @@ export type WebviewToHost =
   | { type: 'listFiles'; requestId: string }
   | { type: 'attachFiles'; paths: string[] }
   | { type: 'removeAttachment'; id: string }
-  | { type: 'openReference'; repo: string; path: string; start: number | null; end: number | null; commit?: string }
+  | { type: 'openReference'; repo: string; path: string; start: number | null; end: number | null; commit?: string; backend?: BackendId }
   | { type: 'openUrl'; url: string }
   | { type: 'setZreadToken' }
   | { type: 'openSettings' }

@@ -1406,6 +1406,7 @@ function postOpenReference(
     path: ref.file_path,
     start: ref.range_start,
     end: ref.range_end,
+    backend: conversation.backend,
     ...(conversation.thread.commit ? { commit: conversation.thread.commit } : {}),
   });
 }

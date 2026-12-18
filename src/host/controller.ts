@@ -106,6 +106,12 @@ function encodePathSegments(path: string): string {
   return path.split('/').map(encodeURIComponent).join('/');
 }
 
+/** DeepWiki sometimes prefixes reference paths with "Repo owner/name: ". */
+function cleanReferencePath(path: string): string {
+  const stripped = path.includes(': ') ? path.split(': ').slice(1).join(': ') : path;
+  return stripped.replace(/^\/+/, '');
+}
+
 /**
  * Pair each user message with the last completed assistant message before the
  * next user message (skipping errored/cancelled/streaming placeholders, e.g.
@@ -171,6 +177,7 @@ export class ChatController {
   private readonly newId: () => string;
   private readonly inFlight = new Map<string, InFlight>();
   private readonly searchAborts = new Map<string, AbortController>();
+  private readonly commitRefs = new Map<string, string>();
 
   constructor(deps: ControllerDeps) {
     this.store = deps.store;
@@ -791,15 +798,63 @@ export class ChatController {
   private async handleOpenReference(
     msg: Extract<WebviewToHost, { type: 'openReference' }>,
   ): Promise<void> {
-    const ref = msg.commit || 'HEAD';
+    const ref = msg.commit || (await this.resolveCommitRef(msg.repo, msg.backend)) || 'HEAD';
+    const path = cleanReferencePath(msg.path);
     let url =
-      `https://github.com/${encodeRepoSegments(msg.repo)}/blob/${encodeURIComponent(ref)}/${encodePathSegments(msg.path)}`;
+      `https://github.com/${encodeRepoSegments(msg.repo)}/blob/${encodeURIComponent(ref)}/${encodePathSegments(path)}`;
     if (msg.start !== null && msg.end !== null) {
       url += `#L${msg.start}-L${msg.end}`;
     } else if (msg.start !== null) {
       url += `#L${msg.start}`;
     }
-    await this.ui.openExternal(url);
+    await this.openInBrowser(url);
+  }
+
+  /**
+   * Best-effort lookup of the commit the wiki was indexed at. Citations point
+   * into that snapshot; linking at `HEAD` 404s once upstream files move.
+   */
+  private async resolveCommitRef(
+    repo: string,
+    backendHint?: BackendId,
+  ): Promise<string | undefined> {
+    const backendId = backendHint ?? this.activeBackendId(repo) ?? 'deepwiki';
+    const cacheKey = `${backendId}:${repo}`;
+    const cached = this.commitRefs.get(cacheKey);
+    if (cached) return cached;
+    const backend = this.backends[backendId];
+    if (!backend?.getCommitRef) return undefined;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    try {
+      const ref = await backend.getCommitRef(repo, controller.signal);
+      if (ref) {
+        this.commitRefs.set(cacheKey, ref);
+        return ref;
+      }
+    } catch {
+      // best-effort only — fall back to HEAD
+    } finally {
+      clearTimeout(timer);
+    }
+    return undefined;
+  }
+
+  private activeBackendId(repo: string): BackendId | undefined {
+    const active = this.store.getActive();
+    if (active && active.repo === repo) return active.backend;
+    for (const conversation of this.store.conversations) {
+      if (conversation.repo === repo) return conversation.backend;
+    }
+    return undefined;
+  }
+
+  private async openInBrowser(url: string): Promise<void> {
+    if (this.ui.openUrl) {
+      await this.ui.openUrl(url);
+    } else {
+      await this.ui.openExternal(url);
+    }
   }
 
   private async handleOpenUrl(msg: Extract<WebviewToHost, { type: 'openUrl' }>): Promise<void> {
@@ -812,11 +867,7 @@ export class ChatController {
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
       return;
     }
-    if (this.ui.openUrl) {
-      await this.ui.openUrl(msg.url);
-    } else {
-      await this.ui.openExternal(msg.url);
-    }
+    await this.openInBrowser(msg.url);
   }
 
   private async handleOpenSettings(): Promise<void> {
