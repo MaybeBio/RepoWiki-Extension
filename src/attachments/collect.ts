@@ -11,11 +11,11 @@ const MAX_TREE_FILES = 2000;
 const DIFF_TIMEOUT_MS = 10000;
 const DIFF_MAX_BUFFER = 5 * 1024 * 1024;
 
-const NO_WORKSPACE_MESSAGE = '没有打开的工作区';
-const NO_ACTIVE_EDITOR_MESSAGE = '没有打开的文件';
-const NO_SELECTION_MESSAGE = '没有选中文本';
-const NO_FILES_MESSAGE = '未选择文件';
-const DIFF_ERROR_MESSAGE = '无法获取 git diff（非 git 仓库或无改动）';
+const NO_WORKSPACE_MESSAGE = 'No workspace folder open';
+const NO_ACTIVE_EDITOR_MESSAGE = 'No active editor';
+const NO_SELECTION_MESSAGE = 'No text selected';
+const NO_FILES_MESSAGE = 'No files selected';
+const DIFF_ERROR_MESSAGE = 'Cannot get git diff (not a git repo or no changes)';
 
 function requireWorkspaceFolder(): vscode.WorkspaceFolder {
   const folder = vscode.workspace.workspaceFolders?.[0];
@@ -117,10 +117,10 @@ export class VscodeAttachmentProvider implements AttachmentProvider {
       results.push({ label: item.label, content: decoder.decode(bytes) });
     }
     if (skipped.length > 0) {
-      void vscode.window.showWarningMessage(`已跳过超过 512KB 的文件: ${skipped.join(', ')}`);
+      void vscode.window.showWarningMessage(`Skipped files over 512KB: ${skipped.join(', ')}`);
     }
     if (results.length === 0) {
-      throw new AttachmentError('所选文件均超过 512KB');
+      throw new AttachmentError('All selected files exceed 512KB');
     }
     return results;
   }
@@ -129,7 +129,7 @@ export class VscodeAttachmentProvider implements AttachmentProvider {
     requireWorkspaceFolder();
     const uris = await vscode.workspace.findFiles('**/*', EXCLUDED_GLOBS, MAX_TREE_FILES);
     const paths = uris.map((uri) => vscode.workspace.asRelativePath(uri, false));
-    return [{ label: '目录树', content: buildTreeFromPaths(paths) }];
+    return [{ label: 'Directory tree', content: buildTreeFromPaths(paths) }];
   }
 
   private async collectDiff(): Promise<{ label: string; content: string }[]> {

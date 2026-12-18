@@ -208,7 +208,7 @@ describe('ChatController search', () => {
       type: 'searchResults',
       requestId: 'r2',
       hits: [],
-      note: 'CodeWiki 不支持仓库搜索，请手动输入 owner/repo',
+      note: 'CodeWiki does not support repository search — type owner/repo manually',
     });
   });
 
@@ -294,7 +294,7 @@ describe('ChatController attachments', () => {
     const h = makeHarness();
     const conv = h.store.create({ backend: 'deepwiki', mode: 'fast', repo: 'a/b' });
     h.controller.pendingAttachments.push(attachment());
-    h.attachments.error = new AttachmentError('没有打开的文件');
+    h.attachments.error = new AttachmentError('No active editor');
 
     await h.controller.handleMessage({ type: 'attach', kind: 'currentFile' });
 
@@ -302,7 +302,7 @@ describe('ChatController attachments', () => {
       type: 'error',
       conversationId: conv.id,
       messageId: null,
-      message: '没有打开的文件',
+      message: 'No active editor',
       retryable: false,
     });
     expect(h.controller.pendingAttachments).toHaveLength(1);
@@ -319,8 +319,8 @@ describe('ChatController attachments', () => {
     await h.controller.handleMessage(send(conv.id, 'q'));
 
     const req = h.backends.deepwiki.calls[0].req;
-    expect(req.context.startsWith('## 用户项目上下文')).toBe(true);
-    expect(req.context).toContain('### 文件: src/a.ts');
+    expect(req.context.startsWith('## Project context')).toBe(true);
+    expect(req.context).toContain('### File: src/a.ts');
 
     const userAdded = h.posts.find(
       (p): p is Extract<HostToWebview, { type: 'messageAdded' }> =>
@@ -366,7 +366,7 @@ describe('ChatController retry', () => {
     const retryReq = h.backends.deepwiki.calls[1].req;
     expect(retryReq.question).toBe('What is X?');
     expect(retryReq.context).toBe(firstCall.context);
-    expect(retryReq.context).toContain('## 用户项目上下文');
+    expect(retryReq.context).toContain('## Project context');
     expect(retryReq.thread).toEqual({ queryId: 'q1' });
     expect(retryReq).toMatchObject({
       repo: 'a/b',
@@ -424,10 +424,10 @@ describe('ChatController retry', () => {
     const req = h.backends.codewiki.calls[2].req;
     expect(req.history).toEqual([{ question: 'What is X?', answer: 'retried ok' }]);
     const prompt = buildPrompt(req.question, req.context, req.history);
-    expect(prompt).toContain('[历史对话]');
+    expect(prompt).toContain('[Conversation history]');
     expect(prompt).toContain('Q: What is X?');
     expect(prompt).toContain('A: retried ok');
-    expect(prompt).toContain('[问题]\nWhat is Y?');
+    expect(prompt).toContain('[Question]\nWhat is Y?');
   });
 
   it('retry with unknown message posts an error with messageId null', async () => {
@@ -454,7 +454,7 @@ describe('ChatController token and references', () => {
     await h.controller.handleMessage({ type: 'setZreadToken' });
 
     expect(h.ui.inputCalls.at(-1)).toMatchObject({
-      prompt: '输入 Zread Token',
+      prompt: 'Enter Zread token',
       password: true,
     });
     expect(h.ui.storedTokens).toEqual(['abc']);

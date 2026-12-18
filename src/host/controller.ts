@@ -73,10 +73,10 @@ interface InFlight {
   reasoning: string;
 }
 
-const DEFAULT_TITLE = '新对话';
-const NEW_THREAD_BANNER = '> 已开启新线程\n\n';
-const INVALID_BACKEND_MESSAGE = '无效的后端';
-const INVALID_MODE_MESSAGE = '无效的模式';
+const DEFAULT_TITLE = 'New conversation';
+const NEW_THREAD_BANNER = '> Started a new thread\n\n';
+const INVALID_BACKEND_MESSAGE = 'Invalid backend';
+const INVALID_MODE_MESSAGE = 'Invalid mode';
 
 function clone<T>(value: T): T {
   return structuredClone(value);
@@ -123,28 +123,28 @@ function collectHistory(messages: Message[]): HistoryTurn[] {
 
 function mapAskError(err: unknown, backendId: BackendId): { message: string; retryable: boolean } {
   if (err instanceof AuthError) {
-    return { message: 'Zread 需要登录 Token：点击设置', retryable: false };
+    return { message: 'Zread requires a login token: click to set it', retryable: false };
   }
   if (err instanceof NotIndexedError) {
     const message =
       backendId === 'zread'
-        ? '该仓库在 Zread 上没有索引'
+        ? 'This repository is not indexed on Zread'
         : backendId === 'deepwiki'
-          ? '该仓库在 DeepWiki 上尚未建索引'
-          : '该仓库尚未建立索引';
+          ? 'This repository is not indexed on DeepWiki yet'
+          : 'This repository is not indexed yet';
     return { message, retryable: false };
   }
   if (err instanceof ChallengeError) {
     return {
       message:
         backendId === 'zread'
-          ? 'Zread 返回 Cloudflare 限制，请稍后重试'
-          : '站点返回 Cloudflare 限制，请稍后重试',
+          ? 'Zread returned a Cloudflare challenge, try again later'
+          : 'Site returned a Cloudflare challenge, try again later',
       retryable: true,
     };
   }
   if (err instanceof TimeoutError) {
-    return { message: '请求超时，可切换 Deep/Fast 或重试', retryable: true };
+    return { message: 'Request timed out — switch Deep/Fast or retry', retryable: true };
   }
   return {
     message: err instanceof Error ? err.message : String(err),
@@ -281,7 +281,7 @@ export class ChatController {
         type: 'error',
         conversationId: msg.conversationId,
         messageId: null,
-        message: '问题不能为空',
+        message: 'Question must not be empty',
         retryable: false,
       });
       return;
@@ -573,7 +573,7 @@ export class ChatController {
         type: 'searchResults',
         requestId: msg.requestId,
         hits: [],
-        note: 'CodeWiki 不支持仓库搜索，请手动输入 owner/repo',
+        note: 'CodeWiki does not support repository search — type owner/repo manually',
       });
       return;
     }
@@ -661,14 +661,14 @@ export class ChatController {
 
     const conversation = this.store.get(msg.conversationId);
     if (!conversation) {
-      fail('无法重试：未找到对话');
+      fail('Cannot retry: conversation not found');
       return;
     }
     const assistantIndex = conversation.messages.findIndex(
       (m) => m.role === 'assistant' && m.id === msg.messageId,
     );
     if (assistantIndex === -1) {
-      fail('无法重试：未找到消息');
+      fail('Cannot retry: message not found');
       return;
     }
     let userIndex = -1;
@@ -679,11 +679,11 @@ export class ChatController {
       }
     }
     if (userIndex === -1) {
-      fail('无法重试：未找到对应的问题');
+      fail('Cannot retry: matching question not found');
       return;
     }
     if (!conversation.repo) {
-      fail('无法重试：未设置仓库');
+      fail('Cannot retry: repository not set');
       return;
     }
 
@@ -712,7 +712,7 @@ export class ChatController {
   }
 
   private async handleSetZreadToken(): Promise<void> {
-    const value = await this.ui.inputBox({ prompt: '输入 Zread Token', password: true });
+    const value = await this.ui.inputBox({ prompt: 'Enter Zread token', password: true });
     const trimmed = value?.trim();
     if (!trimmed) return;
     await this.ui.storeZreadToken(trimmed);

@@ -38,11 +38,11 @@ function formatSection(item: PendingAttachment): string {
   switch (item.kind) {
     case 'currentFile':
     case 'files':
-      return '### 文件: ' + item.label + '\n```\n' + item.content + '\n```';
+      return '### File: ' + item.label + '\n```\n' + item.content + '\n```';
     case 'selection':
-      return '### 选区: ' + item.label + '\n```\n' + item.content + '\n```';
+      return '### Selection: ' + item.label + '\n```\n' + item.content + '\n```';
     case 'tree':
-      return '### 目录树\n```\n' + item.content + '\n```';
+      return '### Directory tree\n```\n' + item.content + '\n```';
     case 'diff':
       return '### git diff\n```diff\n' + item.content + '\n```';
   }
@@ -52,7 +52,7 @@ export function buildContextBlock(items: PendingAttachment[]): string {
   if (items.length === 0) {
     return '';
   }
-  return ['## 用户项目上下文', ...items.map(formatSection)].join('\n\n');
+  return ['## Project context', ...items.map(formatSection)].join('\n\n');
 }
 
 interface TreeNode {

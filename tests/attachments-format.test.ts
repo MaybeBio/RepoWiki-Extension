@@ -97,12 +97,12 @@ describe('attachments format', () => {
       { id: '4', kind: 'tree', label: 'tree', content: 'src/' },
       { id: '5', kind: 'files', label: 'src/b.ts', content: 'file' },
     ]);
-    expect(block.startsWith('## 用户项目上下文')).toBe(true);
-    expect(block).toContain('### 文件: src/a.ts\n```\ncode\n```');
-    expect(block).toContain('### 选区: lines 1-2\n```\nsel\n```');
-    expect(block).toContain('### 目录树\n```\nsrc/\n```');
+    expect(block.startsWith('## Project context')).toBe(true);
+    expect(block).toContain('### File: src/a.ts\n```\ncode\n```');
+    expect(block).toContain('### Selection: lines 1-2\n```\nsel\n```');
+    expect(block).toContain('### Directory tree\n```\nsrc/\n```');
     expect(block).toContain('### git diff\n```diff\n+x\n```');
-    expect(block).toContain('### 文件: src/b.ts\n```\nfile\n```');
+    expect(block).toContain('### File: src/b.ts\n```\nfile\n```');
   });
 
   it('buildContextBlock joins sections with blank lines', () => {
@@ -111,7 +111,7 @@ describe('attachments format', () => {
       { id: '2', kind: 'files', label: 'b.ts', content: 'b' },
     ]);
     expect(block).toBe(
-      '## 用户项目上下文\n\n### 文件: a.ts\n```\na\n```\n\n### 文件: b.ts\n```\nb\n```',
+      '## Project context\n\n### File: a.ts\n```\na\n```\n\n### File: b.ts\n```\nb\n```',
     );
   });
 

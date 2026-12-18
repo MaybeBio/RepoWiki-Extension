@@ -56,7 +56,7 @@ describe('enhanceCodeBlocks', () => {
     const block = container.querySelector('.code-block');
     expect(block).not.toBeNull();
     expect(block?.querySelector('.code-lang')?.textContent).toBe('js');
-    expect(block?.querySelector('button.copy-btn')?.textContent).toBe('复制');
+    expect(block?.querySelector('button.copy-btn')?.textContent).toBe('Copy');
     expect(block?.querySelector('pre code')?.textContent).toBe('const x = 1;');
   });
 

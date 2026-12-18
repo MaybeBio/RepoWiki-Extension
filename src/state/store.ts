@@ -13,7 +13,7 @@ interface PersistedState {
   activeId: string | null;
 }
 
-const DEFAULT_TITLE = '新对话';
+const DEFAULT_TITLE = 'New conversation';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);

@@ -80,7 +80,7 @@ export function enhanceCodeBlocks(container: HTMLElement): void {
     const copyBtn = document.createElement('button');
     copyBtn.type = 'button';
     copyBtn.className = 'copy-btn';
-    copyBtn.textContent = '复制';
+    copyBtn.textContent = 'Copy';
     header.append(langLabel, copyBtn);
 
     pre.before(wrapper);

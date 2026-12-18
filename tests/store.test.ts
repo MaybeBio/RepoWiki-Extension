@@ -37,7 +37,7 @@ describe('ConversationStore', () => {
 
     const c = store.create();
     expect(c.id).toBe('id1');
-    expect(c.title).toBe('新对话');
+    expect(c.title).toBe('New conversation');
     expect(c.repo).toBeNull();
     expect(c.backend).toBe('deepwiki');
     expect(c.mode).toBe('fast');
@@ -120,7 +120,7 @@ describe('ConversationStore', () => {
   it('titleFromQuestion collapses whitespace and truncates to 30 chars', () => {
     expect(ConversationStore.titleFromQuestion('  a\n\nb   c ')).toBe('a b c');
     expect(ConversationStore.titleFromQuestion('x'.repeat(40))).toBe('x'.repeat(30));
-    expect(ConversationStore.titleFromQuestion('   ')).toBe('新对话');
+    expect(ConversationStore.titleFromQuestion('   ')).toBe('New conversation');
   });
 
   it('addMessage / updateMessage / setThread mutate and persist', async () => {

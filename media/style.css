@@ -50,10 +50,13 @@ body {
 }
 
 .topbar-title {
+  flex: 1 1 auto;
   font-weight: 600;
   font-size: 1.05em;
   white-space: nowrap;
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .topbar-actions {
@@ -89,17 +92,26 @@ body {
 
 .btn.icon,
 .icon-button {
-  padding: 2px 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  min-height: 26px;
+  padding: 3px 7px;
   font: inherit;
+  font-size: 1.05em;
+  font-weight: 600;
   color: var(--vscode-foreground);
-  background: transparent;
-  border: none;
-  border-radius: 3px;
+  background: var(--vscode-button-secondaryBackground, transparent);
+  border: 1px solid var(--vscode-panel-border, var(--vscode-contrastBorder, transparent));
+  border-radius: 5px;
   cursor: pointer;
 }
 
-.icon-button:hover {
+.icon-button:hover,
+.btn.icon:hover:not(:disabled) {
   background: var(--vscode-toolbar-hoverBackground, var(--vscode-list-hoverBackground));
+  border-color: var(--vscode-focusBorder, var(--vscode-panel-border, transparent));
 }
 
 .btn.icon.active {
@@ -164,8 +176,37 @@ body {
   flex-direction: column;
 }
 
-.back-btn {
+.btn.icon.back-btn {
   flex: 0 0 auto;
+  padding: 5px 14px;
+  font-size: 1.3em;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--vscode-button-foreground);
+  background: var(--vscode-button-background);
+  border: 1px solid var(--vscode-button-background);
+  border-radius: 6px;
+}
+
+.btn.icon.back-btn:hover:not(:disabled) {
+  background: var(--vscode-button-hoverBackground);
+  border-color: var(--vscode-button-hoverBackground);
+}
+
+.btn.new-conv {
+  padding: 3px 10px;
+  font-size: 1.25em;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--vscode-foreground);
+  background: var(--vscode-button-secondaryBackground, transparent);
+  border: 1px solid var(--vscode-panel-border, var(--vscode-contrastBorder, transparent));
+  border-radius: 6px;
+}
+
+.btn.new-conv:hover:not(:disabled) {
+  background: var(--vscode-toolbar-hoverBackground, var(--vscode-list-hoverBackground));
+  border-color: var(--vscode-focusBorder, var(--vscode-panel-border, transparent));
 }
 
 .history-list {
@@ -246,12 +287,7 @@ body {
 .history-actions {
   flex: 0 0 auto;
   display: flex;
-  gap: 2px;
-  opacity: 0.65;
-}
-
-.history-item:hover .history-actions,
-.history-item.active .history-actions {
+  gap: 4px;
   opacity: 1;
 }
 

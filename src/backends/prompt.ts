@@ -1,8 +1,8 @@
 import type { HistoryTurn } from './types';
 
-const HISTORY_HEADER = '[历史对话]';
+const HISTORY_HEADER = '[Conversation history]';
 const HISTORY_SEPARATOR = '\n\n';
-const QUESTION_HEADER = '[问题]';
+const QUESTION_HEADER = '[Question]';
 const TRUNCATION_MARKER = '\n…[truncated]';
 
 /**

@@ -309,8 +309,8 @@ describe('ChatController core', () => {
       model: 'model-x',
       token: 'tok',
     });
-    expect(req.context).toContain('## 用户项目上下文');
-    expect(req.context).toContain('### 文件: src/a.ts');
+    expect(req.context).toContain('## Project context');
+    expect(req.context).toContain('### File: src/a.ts');
   });
 
   it('send builds request with prior done history and skips non-done pairs', async () => {
@@ -345,7 +345,7 @@ describe('ChatController core', () => {
 
     const req = h.backends.zread.calls[0].req;
     expect(req.history).toEqual([{ question: 'first q', answer: 'first a' }]);
-    expect(req.context).toContain('### 目录树');
+    expect(req.context).toContain('### Directory tree');
     expect(req).toMatchObject({
       repo: 'a/b',
       question: 'second q',
@@ -424,7 +424,7 @@ describe('ChatController core', () => {
     expect(h.backends.deepwiki.calls[0].req.thread).toEqual({ queryId: 'old' });
     expect(h.backends.deepwiki.calls[1].req.thread).toEqual({});
     expect(h.store.get(conv.id)!.thread).toEqual({ queryId: 'new' });
-    const expectedBody = '> 已开启新线程\n\nok';
+    const expectedBody = '> Started a new thread\n\nok';
     expect(h.store.get(conv.id)!.messages[1]).toMatchObject({
       status: 'done',
       body: expectedBody,
@@ -455,46 +455,46 @@ describe('ChatController core', () => {
       {
         name: 'AuthError',
         error: new AuthError('auth'),
-        message: 'Zread 需要登录 Token：点击设置',
+        message: 'Zread requires a login token: click to set it',
         retryable: false,
       },
       {
         name: 'NotIndexedError deepwiki',
         error: new NotIndexedError('not indexed'),
-        message: '该仓库在 DeepWiki 上尚未建索引',
+        message: 'This repository is not indexed on DeepWiki yet',
         retryable: false,
       },
       {
         name: 'NotIndexedError zread',
         error: new NotIndexedError('not indexed'),
         backend: 'zread' as const,
-        message: '该仓库在 Zread 上没有索引',
+        message: 'This repository is not indexed on Zread',
         retryable: false,
       },
       {
         name: 'NotIndexedError codewiki',
         error: new NotIndexedError('not indexed'),
         backend: 'codewiki' as const,
-        message: '该仓库尚未建立索引',
+        message: 'This repository is not indexed yet',
         retryable: false,
       },
       {
         name: 'ChallengeError zread',
         error: new ChallengeError('challenge'),
         backend: 'zread' as const,
-        message: 'Zread 返回 Cloudflare 限制，请稍后重试',
+        message: 'Zread returned a Cloudflare challenge, try again later',
         retryable: true,
       },
       {
         name: 'ChallengeError deepwiki',
         error: new ChallengeError('challenge'),
-        message: '站点返回 Cloudflare 限制，请稍后重试',
+        message: 'Site returned a Cloudflare challenge, try again later',
         retryable: true,
       },
       {
         name: 'TimeoutError',
         error: new TimeoutError('timeout'),
-        message: '请求超时，可切换 Deep/Fast 或重试',
+        message: 'Request timed out — switch Deep/Fast or retry',
         retryable: true,
       },
       {
@@ -670,7 +670,7 @@ describe('ChatController core', () => {
     expect(h.posts.at(-1)).toMatchObject({
       type: 'error',
       messageId: null,
-      message: '无效的后端',
+      message: 'Invalid backend',
       retryable: false,
     });
     expect(h.store.conversations).toHaveLength(0);
@@ -687,7 +687,7 @@ describe('ChatController core', () => {
     expect(h.posts.at(-1)).toMatchObject({
       type: 'error',
       messageId: null,
-      message: '无效的模式',
+      message: 'Invalid mode',
       retryable: false,
     });
     expect(h.store.conversations).toHaveLength(0);
@@ -699,14 +699,14 @@ describe('ChatController core', () => {
       conversationId: valid.id,
       backend: 'bogus' as BackendId,
     });
-    expect(h.posts.at(-1)).toMatchObject({ type: 'error', message: '无效的后端' });
+    expect(h.posts.at(-1)).toMatchObject({ type: 'error', message: 'Invalid backend' });
     expect(h.store.get(valid.id)).toMatchObject({ backend: 'deepwiki' });
     await h.controller.handleMessage({
       type: 'setConfig',
       conversationId: valid.id,
       mode: 'turbo' as never,
     });
-    expect(h.posts.at(-1)).toMatchObject({ type: 'error', message: '无效的模式' });
+    expect(h.posts.at(-1)).toMatchObject({ type: 'error', message: 'Invalid mode' });
     expect(h.store.get(valid.id)).toMatchObject({ mode: 'fast' });
 
     h.posts.length = 0;
@@ -715,14 +715,14 @@ describe('ChatController core', () => {
       backend: 'bogus' as BackendId,
       mode: 'fast',
     });
-    expect(h.posts.at(-1)).toMatchObject({ type: 'error', message: '无效的后端' });
+    expect(h.posts.at(-1)).toMatchObject({ type: 'error', message: 'Invalid backend' });
     expect(h.store.conversations).toHaveLength(1);
     await h.controller.handleMessage({
       type: 'newConversation',
       backend: 'deepwiki',
       mode: 'turbo' as never,
     });
-    expect(h.posts.at(-1)).toMatchObject({ type: 'error', message: '无效的模式' });
+    expect(h.posts.at(-1)).toMatchObject({ type: 'error', message: 'Invalid mode' });
     expect(h.store.conversations).toHaveLength(1);
 
     h.posts.length = 0;
@@ -736,7 +736,7 @@ describe('ChatController core', () => {
       type: 'searchResults',
       requestId: 'r1',
       hits: [],
-      note: '无效的后端',
+      note: 'Invalid backend',
     });
   });
 
@@ -842,11 +842,11 @@ describe('ChatController core', () => {
       backend: 'zread',
       mode: 'deep',
       repo: 'x/y',
-      title: '新对话',
+      title: 'New conversation',
     });
     expect(h.posts).toContainEqual({
       type: 'conversationUpsert',
-      conversation: expect.objectContaining({ id: created.id, title: '新对话' }),
+      conversation: expect.objectContaining({ id: created.id, title: 'New conversation' }),
     });
     expect(h.posts).toContainEqual({ type: 'activeChanged', activeId: created.id });
     expect(h.posts.at(-1)).toEqual({ type: 'attachments', items: [] });

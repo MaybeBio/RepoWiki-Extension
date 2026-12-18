@@ -476,7 +476,7 @@ export class DeepWikiBackend implements WikiBackend {
             onEvent({ type: 'chunk', text });
           } else if (!codemapStatusSent) {
             codemapStatusSent = true;
-            onEvent({ type: 'status', text: '正在生成代码地图…' });
+            onEvent({ type: 'status', text: 'Generating code map…' });
           }
         } else if (kind === 'reference') {
           refCount += 1;

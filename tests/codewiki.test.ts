@@ -196,8 +196,8 @@ describe('CodeWikiBackend.ask', () => {
     expect(inner[0][0][1]).toBe('user');
     const q: string = inner[0][0][0];
     expect(q).toContain('project context');
-    expect(q).toContain('[历史对话]');
-    expect(q).toContain('[问题]\nmy question');
+    expect(q).toContain('[Conversation history]');
+    expect(q).toContain('[Question]\nmy question');
   });
 
   it('uses cached bootstrap without fetching site html', async () => {

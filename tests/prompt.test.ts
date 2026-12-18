@@ -9,7 +9,7 @@ describe('formatHistory', () => {
   it('keeps last 4 turns chronologically', () => {
     const h = [1, 2, 3, 4, 5].map(i => ({ question: `q${i}`, answer: `a${i}` }));
     const out = formatHistory(h);
-    expect(out.startsWith('[历史对话]')).toBe(true);
+    expect(out.startsWith('[Conversation history]')).toBe(true);
     expect(out).not.toContain('q1');
     expect(out).toContain('q2');
     expect(out.indexOf('q2')).toBeLessThan(out.indexOf('q5'));
@@ -99,11 +99,11 @@ describe('buildPrompt', () => {
   it('joins context, history and question', () => {
     const out = buildPrompt(
       'hello',
-      '## 用户项目上下文\n### 文件: a.ts\n```\nx\n```',
+      '## Project context\n### File: a.ts\n```\nx\n```',
       [{ question: 'q', answer: 'a' }],
     );
-    expect(out).toContain('## 用户项目上下文');
-    expect(out).toContain('[历史对话]');
-    expect(out).toContain('[问题]\nhello');
+    expect(out).toContain('## Project context');
+    expect(out).toContain('[Conversation history]');
+    expect(out).toContain('[Question]\nhello');
   });
 });

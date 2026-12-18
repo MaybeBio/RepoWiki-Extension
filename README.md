@@ -1,54 +1,56 @@
 # RepoWiki Chat
 
-在 VS Code 侧边栏里，就任意公开 GitHub 仓库向 DeepWiki、CodeWiki、Zread 提问。
+**English** | [简体中文](README.zh-CN.md)
 
-## 功能
+Ask DeepWiki, CodeWiki, or Zread about any public GitHub repository from a VS Code sidebar chat.
 
-- 三种后端：DeepWiki（Fast / Deep / Codemap）、CodeWiki、Zread
-- 按仓库名搜索，或直接输入 `owner/repo`
-- 流式回答，可随时停止
-- 引用可点击，跳到 GitHub 对应文件和行号
-- 多会话历史，持久化保存
-- 可附加当前文件、选区、目录树、`git diff` 作为上下文
+## Features
 
-## 安装
+- Three backends: DeepWiki (Fast / Deep / Codemap), CodeWiki, Zread
+- Search by repository name or type `owner/repo`
+- Streamed answers with a stop button
+- Clickable citations that open the matching file and line on GitHub
+- Persisted conversation history
+- Attach the current file, selection, directory tree, or `git diff` as context
 
-需要 VS Code 1.90+。
+## Install
+
+Requires VS Code 1.90+.
 
 ```bash
 npm install
 npm run build
 ```
 
-按 F5 启动调试；`npm run package` 生成 `repowiki-chat-<version>.vsix`。
+Press F5 to launch the Extension Development Host, or run `npm run package` to build `repowiki-chat-<version>.vsix`.
 
-## 配置 Zread
+## Zread token
 
-1. 登录 zread.ai，在控制台执行 `JSON.parse(localStorage.getItem("CGX_AUTH_STORAGE")).state.token` 取 Token。
-2. 运行命令 `RepoWiki Chat: Set Zread Token` 粘贴。
+1. Log in at zread.ai and run `JSON.parse(localStorage.getItem("CGX_AUTH_STORAGE")).state.token` in the console.
+2. Run the command `RepoWiki Chat: Set Zread Token` and paste the token.
 
-Token 存于 VS Code 的 SecretStorage。
+The token is stored in VS Code SecretStorage.
 
-## 设置
+## Settings
 
-| 设置 | 默认 | 说明 |
+| Setting | Default | Description |
 |---|---|---|
-| `repowiki.zreadModel` | `glm-5.3-flash` | Zread 模型 |
-| `repowiki.zreadLang` | `en` | Zread 回答语言 |
+| `repowiki.zreadModel` | empty (auto-detect) | Zread model; empty uses the model advertised by zread.ai |
+| `repowiki.zreadLang` | `en` | Zread answer language |
 
-## 命令
+## Commands
 
-| 命令 | 说明 |
+| Command | Description |
 |---|---|
-| `RepoWiki Chat: Open` | 打开聊天视图 |
-| `RepoWiki Chat: Set Zread Token` | 设置 Zread Token |
-| `RepoWiki Chat: New Conversation` | 新建对话 |
+| `RepoWiki Chat: Open` | Open the chat view |
+| `RepoWiki Chat: Set Zread Token` | Set the Zread token |
+| `RepoWiki Chat: New Conversation` | Start a new conversation |
 
-## 结构
+## Project layout
 
-- `src/webview` — 界面与 Markdown 渲染
-- `src/host` — 消息路由与会话编排
-- `src/backends` — DeepWiki / CodeWiki / Zread 后端
-- `src/attachments` — 附件收集
-- `src/state` — 会话持久化
-- `tests` — vitest 单元测试
+- `src/webview` — UI and Markdown rendering
+- `src/host` — message routing and conversation orchestration
+- `src/backends` — DeepWiki / CodeWiki / Zread clients
+- `src/attachments` — context collection
+- `src/state` — conversation persistence
+- `tests` — vitest unit tests

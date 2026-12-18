@@ -80,10 +80,10 @@ const MODES: { value: DeepWikiMode; label: string }[] = [
 ];
 
 const ATTACH_OPTIONS: { kind: AttachmentKind; label: string }[] = [
-  { kind: 'currentFile', label: '当前文件' },
-  { kind: 'selection', label: '当前选区' },
-  { kind: 'files', label: '多选文件' },
-  { kind: 'tree', label: '目录树' },
+  { kind: 'currentFile', label: 'Current file' },
+  { kind: 'selection', label: 'Current selection' },
+  { kind: 'files', label: 'Multiple files' },
+  { kind: 'tree', label: 'Directory tree' },
   { kind: 'diff', label: 'git diff' },
 ];
 
@@ -121,17 +121,17 @@ const shell = el('div', 'app-shell');
 appRoot.appendChild(shell);
 
 const topbar = el('header', 'topbar');
-const backBtn = el('button', 'btn icon back-btn', '←');
+const backBtn = el('button', 'btn icon back-btn', '← Back');
 backBtn.type = 'button';
-backBtn.title = '返回';
+backBtn.title = 'Back';
 const titleEl = el('div', 'topbar-title', 'RepoWiki Chat');
 const topbarActions = el('div', 'topbar-actions');
 const newConvBtn = el('button', 'btn ghost new-conv', '＋');
 newConvBtn.type = 'button';
-newConvBtn.title = '新对话';
+newConvBtn.title = 'New conversation';
 const settingsBtn = el('button', 'btn icon settings-btn', '⚙');
 settingsBtn.type = 'button';
-settingsBtn.title = '设置';
+settingsBtn.title = 'Settings';
 topbarActions.append(newConvBtn, settingsBtn);
 topbar.append(backBtn, titleEl, topbarActions);
 
@@ -145,7 +145,7 @@ const selectors = el('section', 'selectors');
 const selectorRow = el('div', 'selector-row');
 
 const backendGroup = el('div', 'selector-group');
-const backendLabel = el('label', 'selector-label', '后端');
+const backendLabel = el('label', 'selector-label', 'Backend');
 backendLabel.htmlFor = 'backend-select';
 const backendSelect = el('select', 'backend-select');
 backendSelect.id = 'backend-select';
@@ -158,7 +158,7 @@ for (const id of BACKEND_IDS) {
 backendGroup.append(backendLabel, backendSelect);
 
 const modeGroup = el('div', 'selector-group');
-const modeLabel = el('label', 'selector-label', '模式');
+const modeLabel = el('label', 'selector-label', 'Mode');
 modeLabel.htmlFor = 'mode-select';
 const modeSelect = el('select', 'mode-select');
 modeSelect.id = 'mode-select';
@@ -176,7 +176,7 @@ const repoField = el('div', 'repo-field');
 const repoInput = el('input', 'repo-input');
 repoInput.type = 'text';
 repoInput.id = 'repo-input';
-repoInput.placeholder = 'GitHub Repo，如 facebook/react';
+repoInput.placeholder = 'GitHub Repo (e.g. facebook/react)';
 repoInput.autocomplete = 'off';
 repoInput.spellcheck = false;
 const repoErrorEl = el('div', 'repo-error');
@@ -197,7 +197,7 @@ const composerRow = el('div', 'composer-input-row');
 const attachWrap = el('div', 'attach-wrap');
 const attachBtn = el('button', 'btn icon attach-btn', '📎');
 attachBtn.type = 'button';
-attachBtn.title = '添加附件';
+attachBtn.title = 'Add attachment';
 const attachMenu = el('div', 'attach-menu');
 attachMenu.hidden = true;
 for (const option of ATTACH_OPTIONS) {
@@ -215,8 +215,8 @@ attachWrap.append(attachBtn, attachMenu);
 
 const inputEl = el('textarea', 'chat-input');
 inputEl.rows = 1;
-inputEl.placeholder = '输入问题，Enter 发送，Shift+Enter 换行';
-const sendBtn = el('button', 'btn primary send-btn', '发送');
+inputEl.placeholder = 'Ask a question — Enter to send, Shift+Enter for newline';
+const sendBtn = el('button', 'btn primary send-btn', 'Send');
 sendBtn.type = 'button';
 composerRow.append(attachWrap, inputEl, sendBtn);
 composer.append(attachmentChipsEl, composerRow);
@@ -284,12 +284,12 @@ function formatRepoHit(hit: RepoHit): string {
 function formatRelativeTime(ts: number): string {
   const diff = Date.now() - ts;
   const minutes = Math.floor(diff / 60000);
-  if (minutes < 1) return '刚刚';
-  if (minutes < 60) return `${minutes} 分钟前`;
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return `${minutes}m ago`;
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours} 小时前`;
+  if (hours < 24) return `${hours}h ago`;
   const days = Math.floor(hours / 24);
-  if (days < 30) return `${days} 天前`;
+  if (days < 30) return `${days}d ago`;
   return new Date(ts).toLocaleDateString();
 }
 
@@ -308,7 +308,7 @@ function renderHistory(): void {
   historyList.textContent = '';
   const conversations = [...state.conversations].sort((a, b) => b.updatedAt - a.updatedAt);
   if (conversations.length === 0) {
-    historyList.appendChild(el('div', 'history-empty', '暂无历史对话'));
+    historyList.appendChild(el('div', 'history-empty', 'No conversations yet'));
     return;
   }
 
@@ -374,8 +374,8 @@ function renderHistory(): void {
 
     if (pendingDeleteId === conversation.id) {
       const confirm = el('div', 'history-confirm');
-      confirm.appendChild(el('span', 'history-confirm-text', '删除？'));
-      const yes = el('button', 'btn danger small', '删除');
+      confirm.appendChild(el('span', 'history-confirm-text', 'Delete?'));
+      const yes = el('button', 'btn danger small', 'Delete');
       yes.type = 'button';
       yes.addEventListener('click', (ev) => {
         ev.stopPropagation();
@@ -383,7 +383,7 @@ function renderHistory(): void {
         post({ type: 'deleteConversation', id: conversation.id });
         renderHistory();
       });
-      const no = el('button', 'btn secondary small', '取消');
+      const no = el('button', 'btn secondary small', 'Cancel');
       no.type = 'button';
       no.addEventListener('click', (ev) => {
         ev.stopPropagation();
@@ -396,8 +396,8 @@ function renderHistory(): void {
       const actions = el('div', 'history-actions');
       const renameBtn = el('button', 'icon-button', '✎');
       renameBtn.type = 'button';
-      renameBtn.title = '重命名';
-      renameBtn.setAttribute('aria-label', `重命名对话 ${conversation.title}`);
+      renameBtn.title = 'Rename';
+      renameBtn.setAttribute('aria-label', `Rename conversation ${conversation.title}`);
       renameBtn.addEventListener('click', (ev) => {
         ev.stopPropagation();
         editingHistoryId = conversation.id;
@@ -406,8 +406,8 @@ function renderHistory(): void {
       });
       const deleteBtn = el('button', 'icon-button', '🗑');
       deleteBtn.type = 'button';
-      deleteBtn.title = '删除';
-      deleteBtn.setAttribute('aria-label', `删除对话 ${conversation.title}`);
+      deleteBtn.title = 'Delete';
+      deleteBtn.setAttribute('aria-label', `Delete conversation ${conversation.title}`);
       deleteBtn.addEventListener('click', (ev) => {
         ev.stopPropagation();
         pendingDeleteId = conversation.id;
@@ -432,8 +432,8 @@ function renderSelectors(): void {
   modeSelect.value = state.mode;
   modeGroup.hidden = state.backend !== 'deepwiki';
   repoInput.placeholder = SUPPORTS_SEARCH[state.backend]
-    ? 'GitHub Repo，如 facebook/react'
-    : 'GitHub Repo（owner/repo）';
+    ? 'GitHub Repo (e.g. facebook/react)'
+    : 'GitHub Repo (owner/repo)';
   renderRepoError();
   renderDropdown();
 }
@@ -460,7 +460,7 @@ function renderDropdown(): void {
   });
   const manual = el('div', 'dropdown-item manual');
   const manualValue = state.repoInput.trim();
-  manual.textContent = manualValue ? `使用手输：${manualValue}` : '使用手输 owner/repo';
+  manual.textContent = manualValue ? `Use typed repo: ${manualValue}` : 'Use typed owner/repo';
   manual.addEventListener('click', () => commitManualRepo());
   repoDropdown.appendChild(manual);
 }
@@ -475,19 +475,19 @@ function renderBanner(): void {
     action = state.banner.action;
     isError = action === undefined;
   } else if (state.backend === 'zread' && !state.zreadTokenSet) {
-    text = 'Zread 需要登录 Token';
+    text = 'Zread requires a login token';
     action = 'token';
   }
   if (!text) return;
   const bar = el('div', isError ? 'banner error' : 'banner');
   bar.appendChild(el('span', 'banner-text', text));
   if (action === 'token') {
-    const btn = el('button', 'btn link banner-action', '设置 Token');
+    const btn = el('button', 'btn link banner-action', 'Set token');
     btn.type = 'button';
     btn.addEventListener('click', () => post({ type: 'setZreadToken' }));
     bar.appendChild(btn);
   } else if (action === 'settings') {
-    const btn = el('button', 'btn link banner-action', '打开设置');
+    const btn = el('button', 'btn link banner-action', 'Open settings');
     btn.type = 'button';
     btn.addEventListener('click', () => post({ type: 'openSettings' }));
     bar.appendChild(btn);
@@ -523,7 +523,7 @@ function buildMessageElement(message: Message): HTMLElement {
   if (message.reasoning) {
     const details = el('details', 'reasoning');
     details.open = state.reasoningOpen.has(message.id);
-    details.appendChild(el('summary', 'reasoning-summary', '思考过程'));
+    details.appendChild(el('summary', 'reasoning-summary', 'Reasoning'));
     const reasoningBody = el('div', 'reasoning-body', message.reasoning);
     details.appendChild(reasoningBody);
     details.addEventListener('toggle', () => {
@@ -572,16 +572,16 @@ function buildMessageElement(message: Message): HTMLElement {
 
   if (message.status === 'error') {
     const errorBlock = el('div', 'error-block');
-    errorBlock.appendChild(el('div', 'error-text', message.error ?? '请求失败'));
+    errorBlock.appendChild(el('div', 'error-text', message.error ?? 'Request failed'));
     if (message.retryable) {
-      const retryBtn = el('button', 'btn secondary small retry-btn', '重试');
+      const retryBtn = el('button', 'btn secondary small retry-btn', 'Retry');
       retryBtn.type = 'button';
       retryBtn.dataset.messageId = message.id;
       errorBlock.appendChild(retryBtn);
     }
     bubble.appendChild(errorBlock);
   } else if (message.status === 'cancelled') {
-    bubble.appendChild(el('div', 'cancelled-label', '已取消'));
+    bubble.appendChild(el('div', 'cancelled-label', 'Cancelled'));
   }
 
   wrap.appendChild(bubble);
@@ -594,7 +594,7 @@ function renderMessages(scrollToBottom = true): void {
   const messages = conversation?.messages ?? [];
   if (messages.length === 0) {
     const empty = el('div', 'empty-state');
-    empty.appendChild(el('div', 'empty-title', '选择后端和仓库，然后开始提问'));
+    empty.appendChild(el('div', 'empty-title', 'Pick a backend and repository, then ask a question'));
     messagesEl.appendChild(empty);
     return;
   }
@@ -640,7 +640,7 @@ function renderAttachments(): void {
     chip.appendChild(el('span', 'chip-label', `📄 ${attachment.label}`));
     const remove = el('button', 'chip-remove', '✕');
     remove.type = 'button';
-    remove.title = '移除附件';
+    remove.title = 'Remove attachment';
     remove.addEventListener('click', () => {
       post({ type: 'removeAttachment', id: attachment.id });
     });
@@ -657,12 +657,12 @@ function renderAttachMenu(): void {
 function updateComposerState(): void {
   const streaming = Boolean(activeStreamingMessageId());
   if (streaming) {
-    sendBtn.textContent = '■ 停止';
+    sendBtn.textContent = '■ Stop';
     sendBtn.classList.add('stop');
     sendBtn.disabled = false;
     return;
   }
-  sendBtn.textContent = '发送';
+  sendBtn.textContent = 'Send';
   sendBtn.classList.remove('stop');
   sendBtn.disabled = inputEl.value.trim().length === 0 || state.repoInput.trim().length === 0;
 }
@@ -728,7 +728,7 @@ function postSetConfig(patch: { backend?: BackendId; mode?: DeepWikiMode; repo?:
   });
 }
 
-const INVALID_REPO_ERROR = '仓库格式无效，请使用 owner/repo 或 GitHub 链接';
+const INVALID_REPO_ERROR = 'Invalid repository — use owner/repo or a GitHub URL';
 
 function selectHit(hit: RepoHit): void {
   cancelSearchTimer();
@@ -1328,9 +1328,9 @@ messagesEl.addEventListener('click', (ev) => {
       void navigator.clipboard
         .writeText(text)
         .then(() => {
-          copyBtn.textContent = '已复制';
+          copyBtn.textContent = 'Copied';
           setTimeout(() => {
-            copyBtn.textContent = '复制';
+            copyBtn.textContent = 'Copy';
           }, 1200);
         })
         .catch(() => undefined);
