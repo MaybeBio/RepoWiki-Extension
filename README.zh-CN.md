@@ -91,3 +91,7 @@ Actions 会校验 tag 与 `package.json` 版本一致，运行 typecheck/测试/
 - tag 必须是 `v` + `package.json` 中的版本号（如 `v0.8.0`），用 `git tag -a` 创建。
 - 代码改动要在 release 提交之前提交；`git commit -am` 只暂存已跟踪文件。
 - 想先本地检查，可运行 `npm run package` 生成 `.vsix`。
+
+## 许可协议
+
+GPL-3.0-only，见 [LICENSE](LICENSE)。

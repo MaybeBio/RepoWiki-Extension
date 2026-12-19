@@ -95,3 +95,7 @@ https://github.com/MaybeBio/RepoWiki-Extension/actions.
 - Tag must be `v` + the version in `package.json` (e.g. `v0.8.0`), created with `git tag -a`.
 - Commit code changes before the release commit; `git commit -am` only stages tracked files.
 - `npm run package` builds a local `.vsix` if you want to inspect it first.
+
+## License
+
+GPL-3.0-only. See [LICENSE](LICENSE).
