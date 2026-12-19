@@ -39,6 +39,7 @@ npm run build
 | `repowiki.defaultMode` | `fast` | 新对话默认 DeepWiki 模式 |
 | `repowiki.zreadModel` | 空（自动探测） | Zread 模型；留空则使用 zread.ai 当前提供的模型 |
 | `repowiki.zreadLang` | `en` | Zread 回答语言 |
+| `repowiki.linkOpenBehavior` | `simpleBrowser` | 回答和引用链接的打开方式：`simpleBrowser`（VS Code 内置 Simple Browser）或 `external`（系统默认浏览器） |
 | `repowiki.fastTimeoutSeconds` | `120` | DeepWiki Fast 超时（秒） |
 | `repowiki.deepTimeoutSeconds` | `300` | DeepWiki Deep 超时（秒） |
 | `repowiki.codemapTimeoutSeconds` | `300` | DeepWiki Codemap 超时（秒） |
@@ -64,3 +65,29 @@ npm run build
 - `src/attachments` — 附件收集
 - `src/state` — 会话持久化
 - `tests` — vitest 单元测试
+
+## 发布
+
+普通 push 到 `main` 不会发布，只有推送 `v*` tag 才会触发 `.github/workflows/publish.yml`，依次运行测试/构建，然后 `vsce publish --oidc` 发布到 Marketplace（Trusted Publishing，无需 PAT）。
+
+发新版本：
+
+1. 设置版本号：
+
+```bash
+npm version 0.8.0 --no-git-tag-version
+```
+
+2. 提交并推送与版本匹配的带注释 tag：
+
+```bash
+git commit -am "chore(release): v0.8.0"
+git tag -a v0.8.0 -m "v0.8.0"
+git push origin main --follow-tags
+```
+
+Actions 会校验 tag 与 `package.json` 版本一致，运行 typecheck/测试/构建，然后发布到 Marketplace。运行记录见 https://github.com/MaybeBio/RepoWiki-Extension/actions。
+
+- tag 必须是 `v` + `package.json` 中的版本号（如 `v0.8.0`），用 `git tag -a` 创建。
+- 代码改动要在 release 提交之前提交；`git commit -am` 只暂存已跟踪文件。
+- 想先本地检查，可运行 `npm run package` 生成 `.vsix`。
