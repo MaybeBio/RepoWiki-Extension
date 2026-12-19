@@ -65,3 +65,29 @@ Alternatively, set `repowiki.zreadToken` in Settings. The Token button stores it
 - `src/attachments` — context collection
 - `src/state` — conversation persistence
 - `tests` — vitest unit tests
+
+## Releasing
+
+Publishing runs automatically on GitHub Actions when a `v*` tag is pushed
+(`.github/workflows/publish.yml`). It uses VS Code Marketplace **Trusted
+Publishing (OIDC)** — no PAT is stored in the repository.
+
+One-time setup on the publisher page
+(https://marketplace.visualstudio.com/manage/publishers/maybebio →
+**Trusted Publishing** → **Create**):
+
+- Repository owner: `MaybeBio`
+- Repository: `RepoWiki-Extension`
+- Workflow: `publish.yml`
+- Environment: leave empty
+
+To cut a release:
+
+```bash
+npm version 0.8.0 --no-git-tag-version
+git commit -am "chore(release): v0.8.0"
+git tag -a v0.8.0 -m "v0.8.0"
+git push origin main --follow-tags
+```
+
+Requires `@vscode/vsce` 4.x and Node.js 22+ in CI.
