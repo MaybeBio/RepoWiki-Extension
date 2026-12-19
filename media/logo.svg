@@ -5,23 +5,27 @@
       <stop offset="0.55" stop-color="#6D28D9"/>
       <stop offset="1" stop-color="#2563EB"/>
     </linearGradient>
-    <radialGradient id="glow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(70 54) rotate(48) scale(170 140)">
+    <radialGradient id="glow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(70 50) rotate(48) scale(170 140)">
       <stop stop-color="#FFFFFF" stop-opacity="0.28"/>
       <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
     </radialGradient>
-    <linearGradient id="page" x1="60" y1="58" x2="128" y2="176" gradientUnits="userSpaceOnUse">
+    <linearGradient id="page" x1="52" y1="52" x2="128" y2="176" gradientUnits="userSpaceOnUse">
       <stop stop-color="#FFFFFF"/>
       <stop offset="1" stop-color="#E8EDFF"/>
     </linearGradient>
-    <linearGradient id="bubble" x1="118" y1="132" x2="216" y2="206" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#67E8F9"/>
-      <stop offset="1" stop-color="#0EA5E9"/>
+    <linearGradient id="textGrad" x1="70" y1="98" x2="186" y2="154" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#4338CA"/>
+      <stop offset="1" stop-color="#7C3AED"/>
     </linearGradient>
-    <filter id="shadow" x="96" y="112" width="150" height="140" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
-      <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#1E1B4B" flood-opacity="0.35"/>
+    <linearGradient id="bubble" x1="126" y1="134" x2="222" y2="210" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#67E8F9"/>
+      <stop offset="1" stop-color="#0284C7"/>
+    </linearGradient>
+    <filter id="shadow" x="100" y="116" width="150" height="140" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#1E1B4B" flood-opacity="0.38"/>
     </filter>
-    <filter id="bookShadow" x="36" y="40" width="184" height="160" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
-      <feDropShadow dx="0" dy="6" stdDeviation="8" flood-color="#1E1B4B" flood-opacity="0.22"/>
+    <filter id="bookShadow" x="26" y="28" width="204" height="176" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="6" stdDeviation="8" flood-color="#1E1B4B" flood-opacity="0.24"/>
     </filter>
   </defs>
 
@@ -30,36 +34,54 @@
   <rect x="8" y="8" width="240" height="240" rx="56" fill="url(#glow)"/>
   <rect x="8.75" y="8.75" width="238.5" height="238.5" rx="55.25" stroke="#FFFFFF" stroke-opacity="0.18" stroke-width="1.5"/>
 
-  <!-- Decorative accents -->
-  <circle cx="48" cy="212" r="34" fill="#FFFFFF" fill-opacity="0.07"/>
-  <circle cx="214" cy="44" r="24" stroke="#FFFFFF" stroke-opacity="0.12" stroke-width="2"/>
+  <!-- Wiki knowledge graph (linked nodes) -->
+  <g stroke="#FFFFFF" stroke-opacity="0.38" stroke-width="2.5" stroke-linecap="round">
+    <path d="M46 64L72 46"/>
+    <path d="M72 46L96 62"/>
+    <path d="M46 64L54 92"/>
+    <path d="M54 92L96 62"/>
+    <path d="M196 40L218 58"/>
+    <path d="M218 58L204 82"/>
+  </g>
+  <g fill="#FFFFFF" fill-opacity="0.85">
+    <circle cx="46" cy="64" r="6"/>
+    <circle cx="72" cy="46" r="4.5"/>
+    <circle cx="96" cy="62" r="5"/>
+    <circle cx="54" cy="92" r="4"/>
+    <circle cx="196" cy="40" r="4.5"/>
+    <circle cx="218" cy="58" r="5.5"/>
+    <circle cx="204" cy="82" r="4"/>
+  </g>
 
   <!-- Open book -->
   <g filter="url(#bookShadow)">
-    <path d="M128 66C112 56 88 52 62 56C58 56.4 56 59.4 56 63.4V154C56 158.4 59.4 161.6 63.8 161.2C87 159 109 164 123 174.4C125.6 176.4 128 175 128 171.4V66Z" fill="url(#page)"/>
-    <path d="M128 66C144 56 168 52 194 56C198 56.4 200 59.4 200 63.4V154C200 158.4 196.6 161.6 192.2 161.2C169 159 147 164 133 174.4C130.4 176.4 128 175 128 171.4V66Z" fill="url(#page)"/>
-    <path d="M128 66V171.4" stroke="#C7D2FE" stroke-width="3" stroke-linecap="round"/>
-    <!-- Text lines -->
-    <g fill="#A5B4FC">
-      <rect x="72" y="82" width="40" height="7" rx="3.5"/>
-      <rect x="72" y="99" width="30" height="7" rx="3.5"/>
-      <rect x="72" y="116" width="36" height="7" rx="3.5"/>
-      <rect x="72" y="133" width="24" height="7" rx="3.5"/>
-      <rect x="144" y="82" width="40" height="7" rx="3.5"/>
-      <rect x="144" y="99" width="32" height="7" rx="3.5"/>
-      <rect x="144" y="116" width="38" height="7" rx="3.5"/>
+    <path d="M128 62C111 51 86 47 58 51C53.6 51.5 51 54.8 51 59.2V146C51 150.6 54.7 153.9 59.3 153.5C83 151.2 106 156.4 120 167.4C123.2 169.8 128 167.5 128 163.2V62Z" fill="url(#page)"/>
+    <path d="M128 62C145 51 170 47 198 51C202.4 51.5 205 54.8 205 59.2V146C205 150.6 201.3 153.9 196.7 153.5C173 151.2 150 156.4 136 167.4C132.8 169.8 128 167.5 128 163.2V62Z" fill="url(#page)"/>
+    <!-- Page text lines -->
+    <g fill="#C7D2FE">
+      <rect x="66" y="66" width="42" height="6" rx="3"/>
+      <rect x="148" y="66" width="42" height="6" rx="3"/>
+      <rect x="66" y="80" width="30" height="6" rx="3"/>
+      <rect x="148" y="80" width="32" height="6" rx="3"/>
     </g>
+    <path d="M128 62V163.2" stroke="#DDD6FE" stroke-width="2.5" stroke-linecap="round"/>
+    <!-- Wiki wordmark across the pages -->
+    <text x="128" y="126" text-anchor="middle" dominant-baseline="central"
+          font-family="'Segoe UI', 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif"
+          font-weight="800" font-size="46" letter-spacing="-0.5"
+          fill="url(#textGrad)" stroke="#FFFFFF" stroke-width="5" paint-order="stroke" stroke-linejoin="round">Wiki</text>
   </g>
 
-  <!-- Chat bubble -->
+  <!-- AI chat bubble -->
   <g filter="url(#shadow)">
-    <path d="M140 132H196C209.255 132 220 142.745 220 156V180C220 193.255 209.255 204 196 204H162L134 224L139 201.5C127.5 197.7 118 186.8 118 172V156C118 142.745 128.745 132 142 132H140Z" fill="url(#bubble)"/>
-    <circle cx="146" cy="168" r="7" fill="#FFFFFF"/>
-    <circle cx="169" cy="168" r="7" fill="#FFFFFF"/>
-    <circle cx="192" cy="168" r="7" fill="#FFFFFF"/>
+    <path d="M150 134H204C217.255 134 228 144.745 228 158V182C228 195.255 217.255 206 204 206H172L142 228L147 203.5C135.5 199.7 126 188.8 126 174V158C126 144.745 136.745 134 150 134Z" fill="url(#bubble)"/>
+    <text x="178" y="168" text-anchor="middle" dominant-baseline="central"
+          font-family="'Segoe UI', 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif"
+          font-weight="800" font-size="40" letter-spacing="1"
+          fill="#FFFFFF">AI</text>
   </g>
 
-  <!-- Sparkles -->
-  <path d="M206 44C207.7 53 211.9 57.2 221 59C211.9 60.8 207.7 65 206 74C204.3 65 200.1 60.8 191 59C200.1 57.2 204.3 53 206 44Z" fill="#FDE047"/>
-  <path d="M224 78C224.8 82.2 226.8 84.2 231 85C226.8 85.8 224.8 87.8 224 92C223.2 87.8 221.2 85.8 217 85C221.2 84.2 223.2 82.2 224 78Z" fill="#FEF08A"/>
+  <!-- AI sparkles -->
+  <path d="M214 28C215.9 38 220.5 42.6 230.5 44.5C220.5 46.4 215.9 51 214 61C212.1 51 207.5 46.4 197.5 44.5C207.5 42.6 212.1 38 214 28Z" fill="#FDE047"/>
+  <path d="M234 66C234.8 70.2 236.8 72.2 241 73C236.8 73.8 234.8 75.8 234 80C233.2 75.8 231.2 73.8 227 73C231.2 72.2 233.2 70.2 234 66Z" fill="#FEF08A"/>
 </svg>
