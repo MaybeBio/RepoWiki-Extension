@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="28" y1="16" x2="232" y2="244" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#4F46E5"/>
+      <stop offset="0.55" stop-color="#6D28D9"/>
+      <stop offset="1" stop-color="#2563EB"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(70 54) rotate(48) scale(170 140)">
+      <stop stop-color="#FFFFFF" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="page" x1="60" y1="58" x2="128" y2="176" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#E8EDFF"/>
+    </linearGradient>
+    <linearGradient id="bubble" x1="118" y1="132" x2="216" y2="206" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#67E8F9"/>
+      <stop offset="1" stop-color="#0EA5E9"/>
+    </linearGradient>
+    <filter id="shadow" x="96" y="112" width="150" height="140" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#1E1B4B" flood-opacity="0.35"/>
+    </filter>
+    <filter id="bookShadow" x="36" y="40" width="184" height="160" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="6" stdDeviation="8" flood-color="#1E1B4B" flood-opacity="0.22"/>
+    </filter>
+  </defs>
+
+  <!-- App tile -->
+  <rect x="8" y="8" width="240" height="240" rx="56" fill="url(#bg)"/>
+  <rect x="8" y="8" width="240" height="240" rx="56" fill="url(#glow)"/>
+  <rect x="8.75" y="8.75" width="238.5" height="238.5" rx="55.25" stroke="#FFFFFF" stroke-opacity="0.18" stroke-width="1.5"/>
+
+  <!-- Decorative accents -->
+  <circle cx="48" cy="212" r="34" fill="#FFFFFF" fill-opacity="0.07"/>
+  <circle cx="214" cy="44" r="24" stroke="#FFFFFF" stroke-opacity="0.12" stroke-width="2"/>
+
+  <!-- Open book -->
+  <g filter="url(#bookShadow)">
+    <path d="M128 66C112 56 88 52 62 56C58 56.4 56 59.4 56 63.4V154C56 158.4 59.4 161.6 63.8 161.2C87 159 109 164 123 174.4C125.6 176.4 128 175 128 171.4V66Z" fill="url(#page)"/>
+    <path d="M128 66C144 56 168 52 194 56C198 56.4 200 59.4 200 63.4V154C200 158.4 196.6 161.6 192.2 161.2C169 159 147 164 133 174.4C130.4 176.4 128 175 128 171.4V66Z" fill="url(#page)"/>
+    <path d="M128 66V171.4" stroke="#C7D2FE" stroke-width="3" stroke-linecap="round"/>
+    <!-- Text lines -->
+    <g fill="#A5B4FC">
+      <rect x="72" y="82" width="40" height="7" rx="3.5"/>
+      <rect x="72" y="99" width="30" height="7" rx="3.5"/>
+      <rect x="72" y="116" width="36" height="7" rx="3.5"/>
+      <rect x="72" y="133" width="24" height="7" rx="3.5"/>
+      <rect x="144" y="82" width="40" height="7" rx="3.5"/>
+      <rect x="144" y="99" width="32" height="7" rx="3.5"/>
+      <rect x="144" y="116" width="38" height="7" rx="3.5"/>
+    </g>
+  </g>
+
+  <!-- Chat bubble -->
+  <g filter="url(#shadow)">
+    <path d="M140 132H196C209.255 132 220 142.745 220 156V180C220 193.255 209.255 204 196 204H162L134 224L139 201.5C127.5 197.7 118 186.8 118 172V156C118 142.745 128.745 132 142 132H140Z" fill="url(#bubble)"/>
+    <circle cx="146" cy="168" r="7" fill="#FFFFFF"/>
+    <circle cx="169" cy="168" r="7" fill="#FFFFFF"/>
+    <circle cx="192" cy="168" r="7" fill="#FFFFFF"/>
+  </g>
+
+  <!-- Sparkles -->
+  <path d="M206 44C207.7 53 211.9 57.2 221 59C211.9 60.8 207.7 65 206 74C204.3 65 200.1 60.8 191 59C200.1 57.2 204.3 53 206 44Z" fill="#FDE047"/>
+  <path d="M224 78C224.8 82.2 226.8 84.2 231 85C226.8 85.8 224.8 87.8 224 92C223.2 87.8 221.2 85.8 217 85C221.2 84.2 223.2 82.2 224 78Z" fill="#FEF08A"/>
+</svg>

@@ -2,8 +2,13 @@
   "name": "repowiki-chat",
   "displayName": "RepoWiki Chat",
   "description": "Chat with DeepWiki, CodeWiki, and Zread wiki backends about any public GitHub repository.",
-  "version": "0.7.0",
-  "publisher": "repowiki",
+  "icon": "media/icon.png",
+  "galleryBanner": {
+    "color": "#4F46E5",
+    "theme": "dark"
+  },
+  "version": "0.7.1",
+  "publisher": "maybebio",
   "repository": {
     "type": "git",
     "url": "https://github.com/MaybeBio/RepoWiki-Extension"
