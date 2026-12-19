@@ -81,13 +81,45 @@ One-time setup on the publisher page
 - Workflow: `publish.yml`
 - Environment: leave empty
 
-To cut a release:
+### Releasing a new version
+
+Once your feature/fix commits are already on `main`, cutting a release is a
+four-command flow:
 
 ```bash
+# 1. Bump the version (updates package.json and package-lock.json)
 npm version 0.8.0 --no-git-tag-version
+
+# 2. Commit the version bump
 git commit -am "chore(release): v0.8.0"
+
+# 3. Create an annotated tag matching the version
 git tag -a v0.8.0 -m "v0.8.0"
+
+# 4. Push the branch and the tag together
 git push origin main --follow-tags
 ```
 
-Requires `@vscode/vsce` 4.x and Node.js 22+ in CI.
+Pushing the `v0.8.0` tag triggers `.github/workflows/publish.yml`, which:
+
+1. verifies that the tag (`v0.8.0`) matches the `version` in `package.json`;
+2. runs `npm ci`, `npm run typecheck`, `npm test`, and `npm run build`;
+3. publishes the extension with `npx @vscode/vsce publish --oidc` using
+   Trusted Publishing (no `VSCE_PAT` secret needed).
+
+No manual VSIX upload and no local `vsce publish` are required — once the tag
+is pushed, the new version appears in the Marketplace after the workflow
+succeeds. Watch the run at
+`https://github.com/MaybeBio/RepoWiki-Extension/actions`.
+
+Notes:
+
+- The tag name **must** equal `v` + `package.json` `version` (the workflow
+  fails early on a mismatch, e.g. tag `v0.8.0` with version `0.8.1`).
+- Code changes must be committed before the release commit; `git commit -am`
+  only stages tracked files.
+- Use an annotated tag (`git tag -a`); `--follow-tags` only pushes annotated
+  tags. If you forget it, `git push origin v0.8.0` pushes the tag directly.
+- To inspect the package locally before tagging: `npm run package` produces
+  `repowiki-chat-<version>.vsix`.
+- Requires `@vscode/vsce` 4.x and Node.js 22+ in CI (already configured).
