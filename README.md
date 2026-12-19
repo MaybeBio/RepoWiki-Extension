@@ -39,6 +39,7 @@ Alternatively, set `repowiki.zreadToken` in Settings. The Token button stores it
 | `repowiki.defaultMode` | `fast` | DeepWiki mode preselected in a new conversation |
 | `repowiki.zreadModel` | empty (auto-detect) | Zread model; empty uses the model advertised by zread.ai |
 | `repowiki.zreadLang` | `en` | Zread answer language |
+| `repowiki.linkOpenBehavior` | `simpleBrowser` | Where answer/reference links open: `simpleBrowser` (VS Code built-in Simple Browser) or `external` (system default browser) |
 | `repowiki.fastTimeoutSeconds` | `120` | Timeout for DeepWiki Fast mode |
 | `repowiki.deepTimeoutSeconds` | `300` | Timeout for DeepWiki Deep mode |
 | `repowiki.codemapTimeoutSeconds` | `300` | Timeout for DeepWiki Codemap mode |

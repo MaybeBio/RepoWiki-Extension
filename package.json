@@ -73,6 +73,19 @@
           ],
           "description": "Answer language used by the Zread backend."
         },
+        "repowiki.linkOpenBehavior": {
+          "type": "string",
+          "default": "simpleBrowser",
+          "enum": [
+            "simpleBrowser",
+            "external"
+          ],
+          "enumDescriptions": [
+            "Open links in VS Code's built-in Simple Browser",
+            "Open links in the system default browser"
+          ],
+          "description": "Where to open links from answers and Sources (references)."
+        },
         "repowiki.defaultBackend": {
           "type": "string",
           "default": "deepwiki",

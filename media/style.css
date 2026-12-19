@@ -978,6 +978,7 @@ textarea:focus {
 .chat-input {
   flex: 1 1 auto;
   min-width: 0;
+  min-height: calc(1.45em + 12px);
   resize: none;
   font: inherit;
   line-height: 1.45;

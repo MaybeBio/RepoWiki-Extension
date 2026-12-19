@@ -704,6 +704,7 @@ function renderAll(): void {
   updateComposerState();
   homeView.hidden = state.view !== 'home';
   chatView.hidden = state.view !== 'chat';
+  autosize();
 }
 
 // ---------------------------------------------------------------------------
@@ -867,10 +868,13 @@ function autosize(): void {
   const paddingBottom = parseFloat(computed.paddingBottom) || 0;
   const border =
     (parseFloat(computed.borderTopWidth) || 0) + (parseFloat(computed.borderBottomWidth) || 0);
+  const minContent = lineHeight + paddingTop + paddingBottom;
   const maxHeight = lineHeight * 8 + paddingTop + paddingBottom + border;
-  const nextHeight = Math.min(inputEl.scrollHeight + border, maxHeight);
+  // scrollHeight is 0 while the chat view is hidden; never shrink below one line.
+  const contentHeight = Math.max(inputEl.scrollHeight, minContent);
+  const nextHeight = Math.min(contentHeight + border, maxHeight);
   inputEl.style.height = `${nextHeight}px`;
-  inputEl.style.overflowY = inputEl.scrollHeight > maxHeight ? 'auto' : 'hidden';
+  inputEl.style.overflowY = contentHeight + border > maxHeight ? 'auto' : 'hidden';
 }
 
 function sendMessage(): void {
