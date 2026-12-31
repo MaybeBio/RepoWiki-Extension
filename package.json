@@ -59,6 +59,16 @@
     "configuration": {
       "title": "RepoWiki Chat",
       "properties": {
+        "repowiki.proxy": {
+          "type": "string",
+          "default": "",
+          "description": "Optional HTTP(S) proxy URL for DeepWiki, CodeWiki, and Zread (e.g. http://127.0.0.1:7890). When empty, falls back to VS Code's http.proxy setting, then HTTPS_PROXY/HTTP_PROXY environment variables."
+        },
+        "repowiki.noProxy": {
+          "type": "string",
+          "default": "",
+          "description": "Comma-separated hosts that bypass the proxy (e.g. localhost,127.0.0.1,.internal). When empty, falls back to VS Code's http.noProxy setting, then NO_PROXY environment variables."
+        },
         "repowiki.zreadToken": {
           "type": "string",
           "default": "",
@@ -164,7 +174,9 @@
   },
   "dependencies": {
     "dompurify": "^3.2.6",
+    "https-proxy-agent": "^7.0.7",
     "marked": "^15.0.12",
+    "undici": "^6.29.2",
     "ws": "^8.18.2"
   },
   "devDependencies": {

@@ -13,6 +13,13 @@ import { ChatController } from '../host/controller';
 import type { HostUi } from '../host/controller';
 import type { WebviewToHost } from '../protocol/messages';
 import { ConversationStore } from '../state/store';
+import {
+  createProxiedFetch,
+  createProxiedWebSocketCtor,
+  resolveNoProxy,
+  resolveProxyUrl,
+  type ProxyConfig,
+} from '../util/proxy';
 import { buildHtml } from './html';
 
 const BOOTSTRAP_KEY = 'repowiki.codewikiBootstrap';
@@ -201,12 +208,24 @@ export class RepoWikiViewProvider implements vscode.WebviewViewProvider {
         await this.context.globalState.update(BOOTSTRAP_KEY, record);
       },
     };
+    const getProxyConfig = (): ProxyConfig => {
+      const repowiki = vscode.workspace.getConfiguration('repowiki');
+      const http = vscode.workspace.getConfiguration('http');
+      const configured = repowiki.get<string>('proxy', '') || http.get<string>('proxy', '');
+      const noProxy: string | string[] =
+        repowiki.get<string>('noProxy', '') || http.get<string | string[]>('noProxy', '');
+      return { url: resolveProxyUrl(configured), noProxy: resolveNoProxy(noProxy) };
+    };
+    const proxiedFetch = createProxiedFetch(getProxyConfig);
     this.controller = new ChatController({
       store: new ConversationStore(this.context.workspaceState),
       backends: {
-        deepwiki: new DeepWikiBackend(),
-        codewiki: new CodeWikiBackend({ cache: bootstrapStore }),
-        zread: new ZreadBackend(),
+        deepwiki: new DeepWikiBackend({
+          fetch: proxiedFetch,
+          WebSocket: createProxiedWebSocketCtor(getProxyConfig),
+        }),
+        codewiki: new CodeWikiBackend({ cache: bootstrapStore, fetch: proxiedFetch }),
+        zread: new ZreadBackend({ fetch: proxiedFetch }),
       },
       attachments: new VscodeAttachmentProvider(),
       ui: this.ui,

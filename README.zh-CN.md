@@ -39,6 +39,8 @@ npm run build
 | `repowiki.defaultMode` | `fast` | 新对话默认 DeepWiki 模式 |
 | `repowiki.zreadModel` | 空（自动探测） | Zread 模型；留空则使用 zread.ai 当前提供的模型 |
 | `repowiki.zreadLang` | `en` | Zread 回答语言 |
+| `repowiki.proxy` | 空 | DeepWiki、CodeWiki、Zread 使用的 HTTP(S) 代理地址（如 `http://127.0.0.1:7890`）；留空时回退到 VS Code 的 `http.proxy`，再回退到 `HTTPS_PROXY`/`HTTP_PROXY` 环境变量 |
+| `repowiki.noProxy` | 空 | 不走代理的主机（逗号分隔）；留空时回退到 VS Code 的 `http.noProxy` 或 `NO_PROXY` 环境变量 |
 | `repowiki.linkOpenBehavior` | `simpleBrowser` | 回答和引用链接的打开方式：`simpleBrowser`（VS Code 内置 Simple Browser）或 `external`（系统默认浏览器） |
 | `repowiki.fastTimeoutSeconds` | `120` | DeepWiki Fast 超时（秒） |
 | `repowiki.deepTimeoutSeconds` | `300` | DeepWiki Deep 超时（秒） |

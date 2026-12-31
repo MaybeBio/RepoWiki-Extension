@@ -39,6 +39,8 @@ Alternatively, set `repowiki.zreadToken` in Settings. The Token button stores it
 | `repowiki.defaultMode` | `fast` | DeepWiki mode preselected in a new conversation |
 | `repowiki.zreadModel` | empty (auto-detect) | Zread model; empty uses the model advertised by zread.ai |
 | `repowiki.zreadLang` | `en` | Zread answer language |
+| `repowiki.proxy` | empty | HTTP(S) proxy URL for DeepWiki, CodeWiki, and Zread (e.g. `http://127.0.0.1:7890`). Empty falls back to VS Code's `http.proxy`, then `HTTPS_PROXY`/`HTTP_PROXY` env vars |
+| `repowiki.noProxy` | empty | Comma-separated hosts that bypass the proxy. Empty falls back to VS Code's `http.noProxy`, then `NO_PROXY` env vars |
 | `repowiki.linkOpenBehavior` | `simpleBrowser` | Where answer/reference links open: `simpleBrowser` (VS Code built-in Simple Browser) or `external` (system default browser) |
 | `repowiki.fastTimeoutSeconds` | `120` | Timeout for DeepWiki Fast mode |
 | `repowiki.deepTimeoutSeconds` | `300` | Timeout for DeepWiki Deep mode |
