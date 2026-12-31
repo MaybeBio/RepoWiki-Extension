@@ -111,7 +111,7 @@ describe('parseCites', () => {
 
 describe('ENGINE_MAP', () => {
   it('maps modes to engine ids', () => {
-    expect(ENGINE_MAP).toEqual({ fast: 'multihop_mcp', deep: 'omni', codemap: 'codemap' });
+    expect(ENGINE_MAP).toEqual({ fast: 'omni', deep: 'omni', codemap: 'codemap' });
   });
 });
 
@@ -174,6 +174,14 @@ describe('codemapToMarkdown', () => {
     expect(out).toContain('## 1. Anatomy of a Fiber');
     expect(out).toContain('A Fiber is work on a component.');
     expect(out).toContain('```text\nFiber <-- ReactFiber.js:1\n```');
+  });
+
+  it('renders numeric trace ids', () => {
+    const codemap = JSON.stringify({
+      traces: [{ id: 1, title: 'Startup', traceGuide: 'guide' }],
+    });
+    const out = codemapToMarkdown(codemap);
+    expect(out).toContain('## 1. Startup');
   });
 
   it('returns null for non-codemap text', () => {

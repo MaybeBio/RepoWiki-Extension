@@ -20,7 +20,7 @@ import type {
 } from './types';
 
 export const ENGINE_MAP: Record<DeepWikiMode, string> = {
-  fast: 'multihop_mcp',
+  fast: 'omni',
   deep: 'omni',
   codemap: 'codemap',
 };
@@ -217,7 +217,7 @@ export function codemapToMarkdown(text: string): string | null {
   for (const trace of record.traces) {
     if (!trace || typeof trace !== 'object') continue;
     const t = trace as Record<string, unknown>;
-    const tid = typeof t.id === 'string' ? t.id : '';
+    const tid = typeof t.id === 'string' || typeof t.id === 'number' ? String(t.id) : '';
     const title = typeof t.title === 'string' ? t.title : '';
     parts.push(`## ${tid && title ? `${tid}. ${title}` : tid || title || 'Trace'}`);
     if (typeof t.traceGuide === 'string' && t.traceGuide) parts.push(t.traceGuide);
@@ -436,8 +436,13 @@ export class DeepWikiBackend implements WikiBackend {
       const events: Record<string, unknown>[] = [];
       let refCount = 0;
       let inThoughts = false;
-      let codemapStatusSent = false;
+      let lastStatus = '';
       const emitChunks = mode !== 'codemap';
+      const emitStatus = (text: string) => {
+        if (text === lastStatus) return;
+        lastStatus = text;
+        onEvent({ type: 'status', text });
+      };
       let settled = false;
       let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -519,15 +524,35 @@ export class DeepWikiBackend implements WikiBackend {
           inThoughts = true;
         } else if (kind === 'thoughts_end') {
           inThoughts = false;
+        } else if (kind === 'loading_indexes') {
+          emitStatus('Loading repository index…');
+        } else if (kind === 'tool_call') {
+          const input =
+            ev.tool_input && typeof ev.tool_input === 'object'
+              ? (ev.tool_input as Record<string, unknown>)
+              : {};
+          const path =
+            typeof input.file_path === 'string'
+              ? input.file_path
+              : typeof input.path === 'string'
+                ? input.path
+                : '';
+          if (mode === 'codemap') {
+            emitStatus(`Mapping repository${path ? `: ${path}` : '…'}`);
+          } else if (mode === 'deep') {
+            emitStatus(`Analyzing repository${path ? `: ${path}` : '…'}`);
+          }
+        } else if (kind === 'progress') {
+          if (mode === 'codemap') emitStatus('Generating code map…');
+          else if (mode === 'deep') emitStatus('Working…');
         } else if (kind === 'chunk') {
           const text = typeof ev.data === 'string' ? ev.data : '';
           if (inThoughts) {
             onEvent({ type: 'reasoning', text });
           } else if (emitChunks) {
             onEvent({ type: 'chunk', text });
-          } else if (!codemapStatusSent) {
-            codemapStatusSent = true;
-            onEvent({ type: 'status', text: 'Generating code map…' });
+          } else {
+            emitStatus('Generating code map…');
           }
         } else if (kind === 'reference') {
           refCount += 1;
@@ -616,8 +641,19 @@ export class DeepWikiBackend implements WikiBackend {
       const text = await resp.text();
       try {
         const parsed = JSON.parse(text) as { detail?: unknown };
-        if (parsed && typeof parsed.detail === 'string' && parsed.detail) {
-          return parsed.detail;
+        const detail = parsed ? parsed.detail : undefined;
+        if (typeof detail === 'string' && detail) {
+          return detail;
+        }
+        if (Array.isArray(detail)) {
+          const messages = detail
+            .map((item) =>
+              item && typeof item === 'object' && typeof (item as { msg?: unknown }).msg === 'string'
+                ? (item as { msg: string }).msg
+                : '',
+            )
+            .filter((msg) => msg.length > 0);
+          if (messages.length > 0) return messages.join('; ');
         }
       } catch {
         // non-JSON error body

@@ -175,7 +175,7 @@ describe('DeepWikiBackend.ask', () => {
 
     expect(postedUrl).toBe('https://api.devin.ai/ada/query');
     expect(postedBody).toMatchObject({
-      engine_id: 'multihop_mcp',
+      engine_id: 'omni',
       user_query: 'some context\n\n[Question]\nwhat is this?',
       keywords: [],
       repo_names: ['o/r'],
@@ -412,6 +412,45 @@ describe('DeepWikiBackend.ask', () => {
     );
     expect(postedBody.engine_id).toBe('omni');
     expect(ans.body).toBe('deep-ok');
+  });
+
+  it('surfaces FastAPI 422 validation detail arrays', async () => {
+    const fetchMock = makeFetch((url, init) => {
+      if (url.endsWith('/ada/query') && init?.method === 'POST') {
+        return jsonResponse(
+          { detail: [{ msg: "Value error, Invalid engine_id 'x'. Must be one of: codemap, multihop, omni" }] },
+          422,
+        );
+      }
+      throw new Error(`unexpected fetch ${url}`);
+    });
+    await expect(
+      makeBackend(fetchMock).ask(req(), () => {}, new AbortController().signal),
+    ).rejects.toThrow("Invalid engine_id 'x'");
+  });
+
+  it('emits progress status for long-running codemap streams', async () => {
+    FakeWebSocket.reset([
+      { event: 'message', data: { type: 'loading_indexes' } },
+      { event: 'message', data: { type: 'tool_call', tool_name: 'read_file', tool_input: { file_path: 'package.json' } } },
+      { event: 'message', data: { type: 'progress' } },
+      { event: 'message', data: { type: 'chunk', data: '{"traces":[{"id":1,"title":"Startup","traceGuide":"go"}]}' } },
+      { event: 'message', data: { type: 'done' } },
+    ]);
+    const fetchMock = makeFetch((url, init) => {
+      if (url.endsWith('/ada/query') && init?.method === 'POST') return jsonResponse({});
+      throw new Error(`unexpected fetch ${url}`);
+    });
+    const statuses: string[] = [];
+    const ans = await makeBackend(fetchMock).ask(
+      req({ mode: 'codemap', thread: { queryId: 'q1' } }),
+      (e) => { if (e.type === 'status') statuses.push(e.text); },
+      new AbortController().signal,
+    );
+    expect(statuses).toContain('Loading repository index…');
+    expect(statuses).toContain('Mapping repository: package.json');
+    expect(statuses).toContain('Generating code map…');
+    expect(ans.body).toContain('## 1. Startup');
   });
 
   it('throws BackendError/ConnectionError on bad upstreams', async () => {
