@@ -67,6 +67,7 @@ npm run build
 - Mix 打开时，选择器只决定**下一轮**的目标；每条消息记录自己的目标并显示徽标。
 - 每个 `仓库 + 后端 + 模式` 各自保留服务端线程（DeepWiki `query_id`、Zread `talk_id`），切回旧目标时自动续用该线程；其他目标的最近历史会带仓库/后端标注拼进上下文，受 `historyMaxTurns` / `historyMaxChars` 限制。
 - Retry 和引用链接都按消息原始目标处理。
+- **一轮多仓库**：Mix 模式下仓库输入框下方会多出一个输入框，可填逗号分隔的额外仓库（如 `vercel/next.js, vuejs/core`），合成一次多仓库查询；目前仅 **DeepWiki** 后端支持，引用会保留来源仓库用于跳转。
 
 ## 复制与交给 Copilot 继续
 

@@ -28,6 +28,7 @@ interface UiState {
   mode: DeepWikiMode;
   mixMode: boolean;
   repoInput: string;
+  extraReposInput: string;
   repo: string | null;
   repoError: string | undefined;
   searchHits: RepoHit[];
@@ -50,6 +51,7 @@ const state: UiState = {
   mode: 'fast',
   mixMode: false,
   repoInput: '',
+  extraReposInput: '',
   repo: null,
   repoError: undefined,
   searchHits: [],
@@ -182,6 +184,16 @@ modeGroup.append(modeLabel, modeSelect);
 
 selectorRow.append(backendGroup, modeGroup);
 
+const extraRepoField = el('div', 'repo-field extra-repos-field');
+extraRepoField.hidden = true;
+const extraReposInput = el('input', 'repo-input extra-repos-input');
+extraReposInput.type = 'text';
+extraReposInput.id = 'extra-repos-input';
+extraReposInput.placeholder = 'More repos (comma-separated, DeepWiki only)';
+extraReposInput.autocomplete = 'off';
+extraReposInput.spellcheck = false;
+extraRepoField.appendChild(extraReposInput);
+
 const repoField = el('div', 'repo-field');
 const repoInput = el('input', 'repo-input');
 repoInput.type = 'text';
@@ -195,7 +207,7 @@ const repoDropdown = el('div', 'dropdown');
 repoDropdown.hidden = true;
 repoDropdown.addEventListener('mousedown', (ev) => ev.preventDefault());
 repoField.append(repoInput, repoErrorEl, repoDropdown);
-selectors.append(selectorRow, repoField);
+selectors.append(selectorRow, repoField, extraRepoField);
 
 const bannerArea = el('div', 'banner-area');
 const messagesEl = el('main', 'messages');
@@ -439,9 +451,24 @@ function renderRepoError(): void {
 }
 
 function formatTarget(target: TurnTarget): string {
-  const parts = [target.repo, BACKEND_LABELS[target.backend]];
+  const repos = [target.repo, ...(target.extraRepos ?? [])].join(', ');
+  const parts = [repos, BACKEND_LABELS[target.backend]];
   if (target.backend === 'deepwiki') parts.push(target.mode);
   return parts.join(' · ');
+}
+
+function parseExtraRepos(raw: string): string[] | null {
+  const parts = raw.split(',').map((part) => part.trim()).filter((part) => part.length > 0);
+  const repos: string[] = [];
+  for (const part of parts) {
+    try {
+      const normalized = normalizeRepo(part);
+      if (!repos.includes(normalized)) repos.push(normalized);
+    } catch {
+      return null;
+    }
+  }
+  return repos;
 }
 
 function renderSelectors(): void {
@@ -451,6 +478,7 @@ function renderSelectors(): void {
   mixBtn.classList.toggle('active', state.mixMode);
   mixBtn.setAttribute('aria-pressed', String(state.mixMode));
   selectors.classList.toggle('mix-active', state.mixMode);
+  extraRepoField.hidden = !state.mixMode;
   backendLabel.textContent = state.mixMode ? 'Next backend' : 'Backend';
   modeLabel.textContent = state.mixMode ? 'Next mode' : 'Mode';
   repoInput.placeholder = SUPPORTS_SEARCH[state.backend]
@@ -956,6 +984,17 @@ function sendMessage(): void {
   state.repoError = undefined;
   if (repoInput.value !== repo) repoInput.value = repo;
   renderRepoError();
+  const extraRepos = state.mixMode
+    ? parseExtraRepos(state.extraReposInput)
+    : [];
+  if (extraRepos === null) {
+    showTransientBanner('Invalid extra repository — use owner/repo, comma-separated');
+    return;
+  }
+  if (extraRepos.length > 0 && state.backend !== 'deepwiki') {
+    showTransientBanner('Multi-repository questions are currently supported with DeepWiki only');
+    return;
+  }
   state.attachMenuOpen = false;
   renderAttachMenu();
   post({
@@ -966,6 +1005,7 @@ function sendMessage(): void {
     mode: state.mode,
     repo,
     ...(state.mixMode ? { mixMode: true } : {}),
+    ...(extraRepos.length > 0 ? { extraRepos } : {}),
   });
   inputEl.value = '';
   autosize();
@@ -1010,8 +1050,10 @@ function handleHydrate(msg: Extract<HostToWebview, { type: 'hydrate' }>): void {
   state.mixMode = false;
   state.repo = null;
   state.repoInput = '';
+  state.extraReposInput = '';
   state.repoError = undefined;
   repoInput.value = '';
+  extraReposInput.value = '';
   state.searchOpen = false;
   state.searchHits = [];
   state.searchNote = undefined;
@@ -1078,6 +1120,8 @@ function handleConversationDeleted(
 
 function handleActiveChanged(msg: Extract<HostToWebview, { type: 'activeChanged' }>): void {
   state.activeId = msg.activeId;
+  state.extraReposInput = '';
+  extraReposInput.value = '';
   if (msg.activeId) {
     state.view = 'chat';
     syncSelectorsFromActive(true);
@@ -1312,6 +1356,10 @@ modeSelect.addEventListener('change', () => {
   }
 });
 
+extraReposInput.addEventListener('input', () => {
+  state.extraReposInput = extraReposInput.value;
+});
+
 repoInput.addEventListener('input', () => {
   state.repoInput = repoInput.value;
   if (state.repoError) {
@@ -1520,11 +1568,12 @@ function postOpenReference(
   const ref = message.references[index];
   if (!ref) return;
   const target = message.target;
-  const repo = target?.repo ?? conversation.repo ?? state.repo;
+  const repo = ref.repo ?? target?.repo ?? conversation.repo ?? state.repo;
   if (!repo) return;
   const backend = target?.backend ?? conversation.backend;
+  const multiRepo = Boolean(target?.extraRepos && target.extraRepos.length > 0);
   const commit = target
-    ? message.commit
+    ? (multiRepo ? undefined : message.commit)
     : (message.commit ?? conversation.thread.commit);
   post({
     type: 'openReference',

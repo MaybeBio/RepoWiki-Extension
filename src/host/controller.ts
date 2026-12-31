@@ -147,6 +147,9 @@ function collectHistory(
         const target = answer.target ?? message.target ?? opts.fallbackTarget;
         if (target) {
           turn.repo = target.repo;
+          if (target.extraRepos && target.extraRepos.length > 0) {
+            turn.extraRepos = [...target.extraRepos];
+          }
           turn.backend = target.backend;
           turn.mode = target.mode;
         }
@@ -157,11 +160,17 @@ function collectHistory(
   return history;
 }
 
+function targetRepos(target: TurnTarget): string[] {
+  const all = [target.repo, ...(target.extraRepos ?? [])];
+  return all.filter((repo, index) => repo.length > 0 && all.indexOf(repo) === index);
+}
+
 function targetKey(target: TurnTarget): string {
+  const repos = targetRepos(target).join(',');
   // Only DeepWiki's mode changes the server-side thread type.
   return target.backend === 'deepwiki'
-    ? `${target.backend}:${target.repo}:${target.mode}`
-    : `${target.backend}:${target.repo}`;
+    ? `${target.backend}:${repos}:${target.mode}`
+    : `${target.backend}:${repos}`;
 }
 
 function mapAskError(err: unknown, backendId: BackendId): { message: string; retryable: boolean } {
@@ -330,6 +339,29 @@ export class ChatController {
       throw err;
     }
 
+    const extraRepos: string[] = [];
+    for (const rawExtra of msg.extraRepos ?? []) {
+      let normalizedExtra: string;
+      try {
+        normalizedExtra = normalizeRepo(rawExtra);
+      } catch (err) {
+        if (err instanceof InvalidRepoError) {
+          this.post({
+            type: 'error',
+            conversationId: msg.conversationId,
+            messageId: null,
+            message: `Invalid extra repository: ${err.message}`,
+            retryable: false,
+          });
+          return;
+        }
+        throw err;
+      }
+      if (normalizedExtra !== repo && !extraRepos.includes(normalizedExtra)) {
+        extraRepos.push(normalizedExtra);
+      }
+    }
+
     const question = msg.text.trim();
     if (!question) {
       this.post({
@@ -360,7 +392,7 @@ export class ChatController {
       created = true;
     }
     if (conversation.mixMode) {
-      await this.handleMixSend(conversation, msg, repo, question, { created, needsUpsert });
+      await this.handleMixSend(conversation, msg, repo, question, extraRepos, { created, needsUpsert });
       return;
     }
     if (!created) {
@@ -439,10 +471,26 @@ export class ChatController {
     msg: Extract<WebviewToHost, { type: 'send' }>,
     repo: string,
     question: string,
+    extraRepos: string[],
     flags: { created: boolean; needsUpsert: boolean },
   ): Promise<void> {
     const conversationId = conversation.id;
-    const target: TurnTarget = { repo, backend: msg.backend, mode: msg.mode };
+    if (extraRepos.length > 0 && msg.backend !== 'deepwiki') {
+      this.post({
+        type: 'error',
+        conversationId,
+        messageId: null,
+        message: 'Multi-repository questions are currently supported with DeepWiki only',
+        retryable: false,
+      });
+      return;
+    }
+    const target: TurnTarget = {
+      repo,
+      ...(extraRepos.length > 0 ? { extraRepos } : {}),
+      backend: msg.backend,
+      mode: msg.mode,
+    };
     const key = targetKey(target);
     const fallbackTarget: TurnTarget = {
       repo: conversation.repo ?? repo,
@@ -477,6 +525,9 @@ export class ChatController {
         (turn) =>
           targetKey({
             repo: turn.repo ?? '',
+            ...(turn.extraRepos && turn.extraRepos.length > 0
+              ? { extraRepos: turn.extraRepos }
+              : {}),
             backend: turn.backend ?? 'deepwiki',
             mode: turn.mode ?? 'fast',
           }) !== key,
@@ -580,6 +631,9 @@ export class ChatController {
     const historyLimits = this.config.getHistoryLimits?.() ?? {};
     const request: AskRequest = {
       repo: target.repo,
+      ...(target.extraRepos && target.extraRepos.length > 0
+        ? { repos: targetRepos(target) }
+        : {}),
       question,
       mode: target.mode,
       context: params.context,
@@ -965,6 +1019,9 @@ export class ChatController {
           (turn) =>
             targetKey({
               repo: turn.repo ?? '',
+              ...(turn.extraRepos && turn.extraRepos.length > 0
+                ? { extraRepos: turn.extraRepos }
+                : {}),
               backend: turn.backend ?? 'deepwiki',
               mode: turn.mode ?? 'fast',
             }) !== key,

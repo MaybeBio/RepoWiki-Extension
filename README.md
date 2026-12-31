@@ -67,6 +67,7 @@ Enable **Mix** in the top bar to mix repositories/backends in one conversation:
 - With Mix on, the selectors choose the target for the next turn only. Each message records its target and shows a badge.
 - Each `repo + backend + mode` keeps its own server thread (`DeepWiki query_id`, `Zread talk_id`); switching back to an earlier target resumes that thread. Recent turns from other targets are passed as labelled context, bounded by `historyMaxTurns` / `historyMaxChars`.
 - Retry and citation links use the message's original target.
+- **Multi-repo turn**: in Mix mode, the extra field under the repo input accepts comma-separated additional repositories (e.g. `vercel/next.js, vuejs/core`). This is sent as a single multi-repository query and is currently supported with the **DeepWiki** backend only; references keep their source repo.
 
 ## Copy and continue in Copilot
 

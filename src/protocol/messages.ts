@@ -4,7 +4,7 @@ import type { Conversation, Message } from '../state/types';
 
 export type WebviewToHost =
   | { type: 'ready' }
-  | { type: 'send'; conversationId: string; text: string; backend: BackendId; mode: DeepWikiMode; repo: string; mixMode?: boolean }
+  | { type: 'send'; conversationId: string; text: string; backend: BackendId; mode: DeepWikiMode; repo: string; mixMode?: boolean; extraRepos?: string[] }
   | { type: 'cancel'; conversationId: string }
   | { type: 'newConversation'; backend?: BackendId; mode?: DeepWikiMode; repo?: string; mixMode?: boolean }
   | { type: 'selectConversation'; id: string }

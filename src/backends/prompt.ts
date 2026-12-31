@@ -25,7 +25,10 @@ export function formatHistory(history: HistoryTurn[], maxTurns = 4, maxChars = 8
   for (let i = recent.length - 1; i >= 0; i--) {
     const turn = recent[i];
     const labelParts: string[] = [];
-    if (turn.repo) labelParts.push(turn.repo);
+    if (turn.repo) {
+      const repos = [turn.repo, ...(turn.extraRepos ?? [])].join(', ');
+      labelParts.push(repos);
+    }
     if (turn.backend) labelParts.push(turn.mode ? `${turn.backend}/${turn.mode}` : turn.backend);
     const label = labelParts.length > 0 ? `[${labelParts.join(' · ')}] ` : '';
     const prefix = `${label}Q: ${turn.question}\n\nA: `;

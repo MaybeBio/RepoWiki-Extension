@@ -691,6 +691,65 @@ describe('ChatController mix mode', () => {
     expect(h.store.get(conv.id)?.threads?.['deepwiki:a/one:fast']?.queryId).toBe('qA2');
   });
 
+  it('supports multi-repo turns and labels them in later history', async () => {
+    const h = makeHarness();
+    const conv = h.store.create({ backend: 'deepwiki', mode: 'fast', repo: 'a/one' });
+    await h.controller.handleMessage({ type: 'setConfig', conversationId: conv.id, mixMode: true });
+
+    h.backends.deepwiki.nextAsk((call) =>
+      call.resolve(answer({ body: 'ans both', thread: { queryId: 'qBoth' } })),
+    );
+    await h.controller.handleMessage(
+      send(conv.id, 'compare', {
+        repo: 'a/one',
+        extraRepos: ['b/two'],
+        backend: 'deepwiki',
+        mode: 'fast',
+      }),
+    );
+    const req1 = h.backends.deepwiki.calls[0].req;
+    expect(req1.repo).toBe('a/one');
+    expect(req1.repos).toEqual(['a/one', 'b/two']);
+    const stored = h.store.get(conv.id)!;
+    const assistant = stored.messages[1];
+    expect(assistant.role === 'assistant' && assistant.target).toEqual({
+      repo: 'a/one',
+      extraRepos: ['b/two'],
+      backend: 'deepwiki',
+      mode: 'fast',
+    });
+    expect(stored.threads?.['deepwiki:a/one,b/two:fast']?.queryId).toBe('qBoth');
+
+    h.backends.deepwiki.nextAsk((call) =>
+      call.resolve(answer({ body: 'ans c', thread: { queryId: 'qC' } })),
+    );
+    await h.controller.handleMessage(
+      send(conv.id, 'now c', { repo: 'c/three', backend: 'deepwiki', mode: 'fast' }),
+    );
+    const req2 = h.backends.deepwiki.calls[1].req;
+    expect(req2.context).toContain('[a/one, b/two · deepwiki/fast]');
+  });
+
+  it('rejects multi-repo turns on backends other than DeepWiki', async () => {
+    const h = makeHarness();
+    const conv = h.store.create({ backend: 'deepwiki', mode: 'fast', repo: 'a/one' });
+    await h.controller.handleMessage({ type: 'setConfig', conversationId: conv.id, mixMode: true });
+    await h.controller.handleMessage(
+      send(conv.id, 'compare', {
+        repo: 'a/one',
+        extraRepos: ['b/two'],
+        backend: 'zread',
+        mode: 'fast',
+      }),
+    );
+    expect(h.backends.zread.calls).toHaveLength(0);
+    expect(h.posts.at(-1)).toMatchObject({
+      type: 'error',
+      messageId: null,
+      message: expect.stringContaining('DeepWiki only'),
+    });
+  });
+
   it('seeds the thread map when Mix is enabled mid-conversation', async () => {
     const h = makeHarness();
     const conv = h.store.create({ backend: 'deepwiki', mode: 'fast', repo: 'a/one' });

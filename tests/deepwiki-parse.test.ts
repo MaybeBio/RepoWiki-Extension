@@ -147,6 +147,7 @@ describe('reasoning and reference paths', () => {
       null,
     );
     expect(ans.references[0].file_path).toBe('src/f.js');
+    expect(ans.references[0].repo).toBe('a/b');
     expect(ans.body).toBe('[1]');
   });
 });

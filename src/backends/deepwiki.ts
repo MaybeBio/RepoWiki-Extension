@@ -28,13 +28,19 @@ export const ENGINE_MAP: Record<DeepWikiMode, string> = {
 const CITE_RE = /<cite\s+([^>]*?)\s*\/?>/g;
 const CITE_ATTR_RE = /(\w+)="([^"]*)"/g;
 
-function cleanReferencePath(filePath: string): string {
-  // The reverse API now emits "Repo owner/name: pkg/f.js"; keep the bare path.
+function splitReferencePath(filePath: string): { repo?: string; path: string } {
+  // The reverse API emits "Repo owner/name: pkg/f.js" (especially for
+  // multi-repo queries); keep the bare path and preserve the repo when present.
   if (filePath.startsWith('Repo ')) {
     const idx = filePath.indexOf(': ');
-    if (idx !== -1) return filePath.slice(idx + 2);
+    if (idx !== -1) {
+      return {
+        repo: filePath.slice('Repo '.length, idx).trim(),
+        path: filePath.slice(idx + 2),
+      };
+    }
   }
-  return filePath;
+  return { path: filePath };
 }
 
 export function parseCites(body: string): { body: string; references: Reference[] } {
@@ -65,7 +71,13 @@ export function parseCites(body: string): { body: string; references: Reference[
       }
     }
 
-    references.push({ file_path: path, range_start: rangeStart, range_end: rangeEnd });
+    const parsed = splitReferencePath(path);
+    references.push({
+      file_path: parsed.path,
+      range_start: rangeStart,
+      range_end: rangeEnd,
+      ...(parsed.repo ? { repo: parsed.repo } : {}),
+    });
     return `[${references.length}]`;
   });
 
@@ -114,10 +126,12 @@ export function parseResponse(
       if (!data || typeof data !== 'object') continue;
       const ref = data as Record<string, unknown>;
       if (typeof ref.file_path !== 'string') continue;
+      const parsedRef = splitReferencePath(ref.file_path);
       references.push({
-        file_path: cleanReferencePath(ref.file_path),
+        file_path: parsedRef.path,
         range_start: typeof ref.range_start === 'number' ? ref.range_start : null,
         range_end: typeof ref.range_end === 'number' ? ref.range_end : null,
+        ...(parsedRef.repo ? { repo: parsedRef.repo } : {}),
       });
       bodyParts.push(`[${references.length}]`);
     } else if (kind === 'file_contents') {
@@ -360,11 +374,12 @@ export class DeepWikiBackend implements WikiBackend {
       hasThread ? [] : req.history,
       { maxTurns: req.historyMaxTurns, maxChars: req.historyMaxChars },
     );
+    const repoNames = req.repos && req.repos.length > 0 ? req.repos : [req.repo];
     const payload = {
       engine_id: ENGINE_MAP[mode],
       user_query: userQuery,
       keywords: [],
-      repo_names: [req.repo],
+      repo_names: repoNames,
       additional_context: '',
       query_id: qid,
       use_notes: false,

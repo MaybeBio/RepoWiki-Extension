@@ -191,6 +191,29 @@ describe('DeepWikiBackend.ask', () => {
     expect((fetchMock as unknown as ReturnType<typeof vi.fn>).mock.calls).toHaveLength(1);
   });
 
+  it('sends every repo in repo_names for multi-repo requests', async () => {
+    FakeWebSocket.reset([
+      { event: 'message', data: { type: 'chunk', data: 'both' } },
+      { event: 'message', data: { type: 'done' } },
+    ]);
+    let postedBody: Record<string, unknown> = {};
+    const fetchMock = makeFetch((url, init) => {
+      if (url.endsWith('/ada/query') && init?.method === 'POST') {
+        postedBody = JSON.parse(String(init.body)) as Record<string, unknown>;
+        return jsonResponse({});
+      }
+      throw new Error(`unexpected fetch ${url}`);
+    });
+    const backend = makeBackend(fetchMock);
+    const ans = await backend.ask(
+      req({ repo: 'a/b', repos: ['a/b', 'c/d'], thread: { queryId: 'q1' } }),
+      () => {},
+      new AbortController().signal,
+    );
+    expect(postedBody.repo_names).toEqual(['a/b', 'c/d']);
+    expect(ans.body).toBe('both');
+  });
+
   it('generates and records a queryId when the thread has none', async () => {
     FakeWebSocket.reset([
       { event: 'message', data: { type: 'chunk', data: 'ok' } },

@@ -43,7 +43,10 @@ export function buildCopilotHandoff(
   const maxAnswerChars = Math.max(0, limits.maxAnswerChars ?? HANDOFF_MAX_ANSWER_CHARS);
 
   const target = answer.target;
-  const repo = target?.repo ?? conversation.repo;
+  const repos = target
+    ? [target.repo, ...(target.extraRepos ?? [])].join(', ')
+    : undefined;
+  const repo = repos ?? conversation.repo;
   const backend = target?.backend ?? conversation.backend;
   const mode = target?.mode ?? conversation.mode;
   const messages = conversation.messages;
@@ -79,7 +82,7 @@ export function buildCopilotHandoff(
     const user = messages[assistantIndex - 1] as UserMessage;
     const turnTarget = assistant.target ?? user.target;
     const label = turnTarget
-      ? ` (${turnTarget.repo} · ${turnTarget.backend}${turnTarget.backend === 'deepwiki' ? `/${turnTarget.mode}` : ''})`
+      ? ` (${[turnTarget.repo, ...(turnTarget.extraRepos ?? [])].join(', ')} · ${turnTarget.backend}${turnTarget.backend === 'deepwiki' ? `/${turnTarget.mode}` : ''})`
       : '';
     const block = `### User${label}\n${user.text}\n\n### RepoWiki\n${assistant.body}`;
     if (used + block.length > maxChars) {
