@@ -76,9 +76,14 @@ describe('attachments format', () => {
     expect(out[3].content.endsWith(MARKER)).toBe(true);
     expect(out.reduce((n, a) => n + a.content.length, 0)).toBeLessThanOrEqual(MAX_TOTAL_CHARS);
 
+    expect(out[3].truncated).toBe(true);
+    expect(out[3].originalChars).toBe(30000);
+
     const more = applyLimits([...out, make('e', 100)]);
-    expect(more.length).toBe(4);
-    expect(more.map(a => a.id)).not.toContain('e');
+    expect(more.map(a => a.id)).toEqual(['a', 'b', 'c', 'd', 'e']);
+    expect(more[4].content).toBe('');
+    expect(more[4].truncated).toBe(true);
+    expect(more.reduce((n, a) => n + a.content.length, 0)).toBeLessThanOrEqual(MAX_TOTAL_CHARS);
   });
 
   it('applyLimits handles items larger than a single item but small total', () => {
@@ -86,7 +91,10 @@ describe('attachments format', () => {
     const out = applyLimits([item, item, item, item, item]);
     expect(out.every(a => a.content.length <= MAX_ATTACHMENT_CHARS)).toBe(true);
     expect(out.reduce((n, a) => n + a.content.length, 0)).toBeLessThanOrEqual(MAX_TOTAL_CHARS);
-    expect(out.length).toBe(4);
+    expect(out.length).toBe(5);
+    expect(out[4].content).toBe('');
+    expect(out[4].truncated).toBe(true);
+    expect(out.slice(0, 4).every(a => a.truncated === undefined)).toBe(true);
   });
 
   it('buildContextBlock formats each kind with proper fence', () => {
@@ -143,5 +151,38 @@ describe('attachments format', () => {
     expect(buildTreeFromPaths(paths)).toBe(['a/', '  b/', '    c/', 'root.ts'].join('\n'));
     const cut = buildTreeFromPaths(['a', 'b', 'c'], { maxItems: 2 });
     expect(cut).toBe(['a', 'b', '… (truncated)'].join('\n'));
+  });
+});
+
+
+describe('attachment truncation headers', () => {
+  it('notes truncation at the top of the section when content was cut', () => {
+    const block = buildContextBlock([
+      {
+        id: 'a',
+        kind: 'files',
+        label: 'big.ts',
+        content: 'x'.repeat(100),
+        truncated: true,
+        originalChars: 500,
+      },
+    ]);
+    expect(block).toContain('### File: big.ts (truncated: showing 100 of 500 chars)');
+  });
+
+  it('notes omission when no budget remained for an attachment', () => {
+    const block = buildContextBlock([
+      {
+        id: 'a',
+        kind: 'files',
+        label: 'late.ts',
+        content: '',
+        truncated: true,
+        originalChars: 500,
+      },
+    ]);
+    expect(block).toContain(
+      '### File: late.ts (omitted: attachment character limit reached)',
+    );
   });
 });

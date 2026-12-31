@@ -12,6 +12,8 @@
 - 引用可点击，跳到 GitHub 对应文件和行号
 - 多会话历史，持久化保存
 - 可附加当前文件、选区、目录树、`git diff` 作为上下文
+- 每条回答底部有复制按钮，并有 **Copilot** 按钮可把回答交给 Copilot Chat 继续
+- 三个后端都支持代理（扩展设置、VS Code `http.proxy` 或环境变量）
 
 ## 安装
 
@@ -51,6 +53,36 @@ npm run build
 | `repowiki.maxAttachmentChars` | `30000` | 单个附件最大字符数 |
 | `repowiki.maxTotalAttachmentChars` | `100000` | 附件总字符上限 |
 
+## 复制与交给 Copilot 继续
+
+- 每条完成的回答右下角都有**复制**按钮（两个重叠方块的图标）。
+- 旁边的 **Copilot** 按钮会在 Copilot Chat 输入框里预填一段 prompt（带有限制）：
+  - 当前问题和回答（回答最多 16,000 字符，超出会附截断说明），
+  - 最近几轮历史（受 `repowiki.historyMaxTurns` 默认 4、`repowiki.historyMaxChars` 默认 8000 限制），
+  - 回答引用的文件路径与行号。
+  切到 Copilot Chat 的 **Agent** 模式后发送即可（可自行追加“按这个改代码并跑测试”等指令）。它复用当前 Copilot Chat 会话，不保证新开对话——想要干净上下文可以先新建一个 Chat。
+
+## 通过 MCP 在 Copilot Agent 中使用 RepoWiki
+
+`repowiki-cli` 自带 stdio MCP 服务 `repowiki-mcp`（25 个工具，覆盖 DeepWiki、CodeWiki、Zread）。安装（`pip install pyrepowiki-cli`）后在 `.vscode/mcp.json` 加：
+
+```json
+{
+  "servers": {
+    "repowiki": {
+      "type": "stdio",
+      "command": "repowiki-mcp"
+    }
+  }
+}
+```
+
+然后在 Copilot Chat 的 **Agent** 模式里提问，例如：
+
+> 用 repowiki 工具查一下这个仓库的入口实现，然后按建议修改代码并运行相关测试。
+
+Copilot 会调用 RepoWiki 工具获取 wiki 上下文，再用自己的 agent 能力编辑文件、执行命令。
+
 ## 命令
 
 | 命令 | 说明 |
@@ -67,6 +99,19 @@ npm run build
 - `src/attachments` — 附件收集
 - `src/state` — 会话持久化
 - `tests` — vitest 单元测试
+
+## 简单比较（Wiki-RAG vs 普通网页端chat）
+
+![网页端](./fig/image1.png)
+
+![wiki](./fig/image2.png)
+
+网页端chat：web search功能，来源多样化，适合集思广益
+
+wiki-RAG：专注GitHub本身，来源源码单一，适合精益求精
+
+先广而后精，先有需求和背景而后有深入实现
+
 
 ## 发布
 

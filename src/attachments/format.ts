@@ -24,32 +24,51 @@ export function applyLimits(
   let remaining = totalChars;
 
   for (const item of items) {
+    const originalChars = item.originalChars ?? item.content.length;
     if (remaining <= 0) {
-      break;
+      // Keep the item as a header-only entry so the model still sees that the
+      // file was attached, instead of silently dropping it.
+      result.push({ ...item, content: '', truncated: true, originalChars });
+      continue;
     }
     const budget = Math.min(maxChars, remaining);
-    if (item.content.length > budget && budget < TRUNCATION_MARKER.length) {
-      break;
+    if (item.content.length <= budget) {
+      result.push({ ...item });
+      remaining -= item.content.length;
+      continue;
     }
-    const content = truncateContent(item.content, budget);
-    result.push({ ...item, content });
+    let content: string;
+    if (budget <= TRUNCATION_MARKER.length) {
+      content = item.content.slice(0, Math.max(0, budget));
+    } else {
+      content = item.content.slice(0, budget - TRUNCATION_MARKER.length) + TRUNCATION_MARKER;
+    }
+    result.push({ ...item, content, truncated: true, originalChars });
     remaining -= content.length;
   }
 
   return result;
 }
 
+function truncationNote(item: PendingAttachment): string {
+  if (!item.truncated) return '';
+  if (!item.content) return ' (omitted: attachment character limit reached)';
+  const of = item.originalChars !== undefined ? ` of ${item.originalChars}` : '';
+  return ` (truncated: showing ${item.content.length}${of} chars)`;
+}
+
 function formatSection(item: PendingAttachment): string {
+  const note = truncationNote(item);
   switch (item.kind) {
     case 'currentFile':
     case 'files':
-      return '### File: ' + item.label + '\n```\n' + item.content + '\n```';
+      return '### File: ' + item.label + note + '\n```\n' + item.content + '\n```';
     case 'selection':
-      return '### Selection: ' + item.label + '\n```\n' + item.content + '\n```';
+      return '### Selection: ' + item.label + note + '\n```\n' + item.content + '\n```';
     case 'tree':
-      return '### Directory tree\n```\n' + item.content + '\n```';
+      return '### Directory tree' + note + '\n```\n' + item.content + '\n```';
     case 'diff':
-      return '### git diff\n```diff\n' + item.content + '\n```';
+      return '### git diff' + note + '\n```diff\n' + item.content + '\n```';
   }
 }
 

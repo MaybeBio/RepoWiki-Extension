@@ -20,7 +20,8 @@ export type WebviewToHost =
   | { type: 'openUrl'; url: string }
   | { type: 'setZreadToken' }
   | { type: 'openSettings' }
-  | { type: 'retry'; conversationId: string; messageId: string };
+  | { type: 'retry'; conversationId: string; messageId: string }
+  | { type: 'continueInCopilot'; conversationId: string; messageId: string };
 
 export type HostToWebview =
   | { type: 'hydrate'; conversations: Conversation[]; activeId: string | null; zreadTokenSet: boolean; defaultBackend?: BackendId; defaultMode?: DeepWikiMode }

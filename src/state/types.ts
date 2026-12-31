@@ -1,7 +1,7 @@
 import type { BackendId, DeepWikiMode, Reference, ThreadState } from '../backends/types';
 import type { AttachmentKind } from '../attachments/types';
 
-export interface StoredAttachment { kind: AttachmentKind; label: string; content: string; }
+export interface StoredAttachment { kind: AttachmentKind; label: string; content: string; truncated?: boolean; originalChars?: number; }
 export interface UserMessage {
   id: string; role: 'user'; text: string; attachments?: StoredAttachment[]; createdAt: number;
 }

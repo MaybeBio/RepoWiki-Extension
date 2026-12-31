@@ -592,6 +592,34 @@ function buildMessageElement(message: Message): HTMLElement {
     bubble.appendChild(el('div', 'cancelled-label', 'Cancelled'));
   }
 
+  if (!isStreaming && (message.body ?? '').trim().length > 0) {
+    const actions = el('div', 'message-actions');
+    const copy = document.createElement('button');
+    copy.type = 'button';
+    copy.className = 'msg-copy-btn';
+    copy.title = 'Copy response';
+    copy.setAttribute('aria-label', 'Copy response');
+    copy.innerHTML =
+      '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" ' +
+      'stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      '<rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>' +
+      '<path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>' +
+      '</svg>';
+    actions.appendChild(copy);
+    const copilot = document.createElement('button');
+    copilot.type = 'button';
+    copilot.className = 'msg-copilot-btn';
+    copilot.title = 'Continue in Copilot Chat';
+    copilot.setAttribute('aria-label', 'Continue in Copilot Chat');
+    copilot.innerHTML =
+      '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" ' +
+      'stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M18.4 5.6l-2.8 2.8M8.4 15.6l-2.8 2.8"></path>' +
+      '</svg><span class="msg-action-label">Copilot</span>';
+    actions.appendChild(copilot);
+    bubble.appendChild(actions);
+  }
+
   wrap.appendChild(bubble);
   return wrap;
 }
@@ -1351,6 +1379,43 @@ messagesEl.addEventListener('click', (ev) => {
     const found = findAssistantMessage(messageId);
     if (!found) return;
     postOpenReference(found.conversation, found.message, refIndex);
+    return;
+  }
+
+  const msgCopilotBtn = target.closest('button.msg-copilot-btn');
+  if (msgCopilotBtn instanceof HTMLButtonElement) {
+    const messageEl = msgCopilotBtn.closest('.message');
+    const messageId = messageEl instanceof HTMLElement ? messageEl.dataset.messageId : undefined;
+    const found = messageId ? findAssistantMessage(messageId) : undefined;
+    if (found) {
+      post({
+        type: 'continueInCopilot',
+        conversationId: found.conversation.id,
+        messageId: found.message.id,
+      });
+    }
+    return;
+  }
+
+  const msgCopyBtn = target.closest('button.msg-copy-btn');
+  if (msgCopyBtn instanceof HTMLButtonElement) {
+    const messageEl = msgCopyBtn.closest('.message');
+    const messageId = messageEl instanceof HTMLElement ? messageEl.dataset.messageId : undefined;
+    const found = messageId ? findAssistantMessage(messageId) : undefined;
+    const text = found?.message.body ?? '';
+    if (text) {
+      void navigator.clipboard
+        .writeText(text)
+        .then(() => {
+          msgCopyBtn.classList.add('copied');
+          msgCopyBtn.title = 'Copied';
+          setTimeout(() => {
+            msgCopyBtn.classList.remove('copied');
+            msgCopyBtn.title = 'Copy response';
+          }, 1200);
+        })
+        .catch(() => undefined);
+    }
     return;
   }
 

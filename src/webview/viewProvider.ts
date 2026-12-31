@@ -69,6 +69,12 @@ export class RepoWikiViewProvider implements vscode.WebviewViewProvider {
       openExternal: async (url) => {
         await vscode.env.openExternal(vscode.Uri.parse(url));
       },
+      openCopilotChat: async (query) => {
+        await vscode.commands.executeCommand('workbench.action.chat.open', {
+          query,
+          isPartialQuery: true,
+        });
+      },
       openUrl: async (url) => {
         const openInExternal = async () => {
           try {

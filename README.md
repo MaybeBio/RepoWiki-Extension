@@ -12,6 +12,8 @@ Ask DeepWiki, CodeWiki, or Zread about any public GitHub repository from a VS Co
 - Clickable citations that open the matching file and line on GitHub
 - Persisted conversation history
 - Attach the current file, selection, directory tree, or `git diff` as context
+- Copy button on every answer, plus **Copilot** to continue the answer in Copilot Chat
+- Proxy support for all three backends (setting, VS Code `http.proxy`, or env vars)
 
 ## Install
 
@@ -50,6 +52,36 @@ Alternatively, set `repowiki.zreadToken` in Settings. The Token button stores it
 | `repowiki.historyMaxChars` | `8000` | Max characters of carried-over history |
 | `repowiki.maxAttachmentChars` | `30000` | Max characters per attachment |
 | `repowiki.maxTotalAttachmentChars` | `100000` | Max total attachment characters |
+
+## Copy and continue in Copilot
+
+- Every finished answer has a **copy** button at the bottom right.
+- **Copilot** (next to copy) opens Copilot Chat with the answer prefilled in the input box. The prompt is bounded:
+  - current question and answer (answer capped at 16,000 characters, with a truncation note),
+  - recent previous turns (bounded by `repowiki.historyMaxTurns`, default 4, and `repowiki.historyMaxChars`, default 8,000),
+  - referenced file paths and line ranges.
+  Switch the Copilot Chat mode to **Agent** and send (you can append instructions such as "apply this and run tests"). It uses the current Copilot Chat session, not a guaranteed new conversation — start a new chat first if you want a clean context.
+
+## Use RepoWiki from Copilot Agent via MCP
+
+`repowiki-cli` ships a stdio MCP server `repowiki-mcp` (25 tools covering DeepWiki, CodeWiki, and Zread). Install it (`pip install pyrepowiki-cli`) and add to `.vscode/mcp.json`:
+
+```json
+{
+  "servers": {
+    "repowiki": {
+      "type": "stdio",
+      "command": "repowiki-mcp"
+    }
+  }
+}
+```
+
+Then in Copilot Chat's **Agent** mode ask for example:
+
+> Use the repowiki tools to check how this repository's entry point works, then apply the suggested change and run the relevant tests.
+
+Copilot calls the RepoWiki tools for wiki context and uses its own agent tools to edit files and run commands locally.
 
 ## Commands
 

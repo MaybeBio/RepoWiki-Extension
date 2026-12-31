@@ -1,11 +1,14 @@
 import { execFile } from 'node:child_process';
+import { open } from 'node:fs/promises';
 import * as vscode from 'vscode';
 import type { AttachmentProvider } from '../host/controller';
 import { buildTreeFromPaths, EXCLUDED_GLOBS } from './format';
 import { AttachmentError } from './types';
-import type { AttachmentKind } from './types';
+import type { AttachmentKind, CollectedAttachment } from './types';
 
-const MAX_FILE_BYTES = 512 * 1024;
+// Read at most this many bytes from any file; larger files are truncated and
+// flagged so the prompt header can say so, instead of being rejected.
+const MAX_READ_BYTES = 2 * 1024 * 1024;
 const MAX_FILES = 50000;
 const MAX_TREE_FILES = 2000;
 const DIFF_TIMEOUT_MS = 10000;
@@ -43,7 +46,7 @@ function runGitDiff(cwd: string, args: string[]): Promise<string> {
 }
 
 export class VscodeAttachmentProvider implements AttachmentProvider {
-  async collect(kind: AttachmentKind): Promise<{ label: string; content: string }[]> {
+  async collect(kind: AttachmentKind): Promise<CollectedAttachment[]> {
     switch (kind) {
       case 'currentFile':
         return this.collectCurrentFile();
@@ -58,7 +61,7 @@ export class VscodeAttachmentProvider implements AttachmentProvider {
     }
   }
 
-  private collectCurrentFile(): { label: string; content: string }[] {
+  private collectCurrentFile(): CollectedAttachment[] {
     const editor = vscode.window.activeTextEditor;
     if (!editor) {
       throw new AttachmentError(NO_ACTIVE_EDITOR_MESSAGE);
@@ -72,7 +75,7 @@ export class VscodeAttachmentProvider implements AttachmentProvider {
     ];
   }
 
-  private collectSelection(): { label: string; content: string }[] {
+  private collectSelection(): CollectedAttachment[] {
     const editor = vscode.window.activeTextEditor;
     if (!editor) {
       throw new AttachmentError(NO_ACTIVE_EDITOR_MESSAGE);
@@ -97,32 +100,43 @@ export class VscodeAttachmentProvider implements AttachmentProvider {
     return uris.map((uri) => vscode.workspace.asRelativePath(uri, false)).sort();
   }
 
-  async collectPaths(paths: string[]): Promise<{ label: string; content: string }[]> {
+  async collectPaths(paths: string[]): Promise<CollectedAttachment[]> {
     const folder = requireWorkspaceFolder();
     if (paths.length === 0) throw new AttachmentError(NO_FILES_MESSAGE);
-    const decoder = new TextDecoder('utf-8', { fatal: false });
-    const results: { label: string; content: string }[] = [];
-    const skipped: string[] = [];
+    const results: CollectedAttachment[] = [];
     for (const rel of paths) {
       const uri = vscode.Uri.joinPath(folder.uri, rel);
       const stat = await vscode.workspace.fs.stat(uri);
-      if (stat.size > MAX_FILE_BYTES) {
-        skipped.push(rel);
-        continue;
-      }
-      const bytes = await vscode.workspace.fs.readFile(uri);
-      results.push({ label: rel, content: decoder.decode(bytes) });
-    }
-    if (skipped.length > 0) {
-      void vscode.window.showWarningMessage(`Skipped files over 512KB: ${skipped.join(', ')}`);
-    }
-    if (results.length === 0) {
-      throw new AttachmentError('All selected files exceed 512KB');
+      const read = await this.readText(uri, stat.size);
+      results.push({ label: rel, ...read });
     }
     return results;
   }
 
-  private async collectFiles(): Promise<{ label: string; content: string }[]> {
+  private async readText(
+    uri: vscode.Uri,
+    size: number,
+  ): Promise<{ content: string; truncated?: boolean }> {
+    const decoder = new TextDecoder('utf-8', { fatal: false });
+    if (size <= MAX_READ_BYTES) {
+      const bytes = await vscode.workspace.fs.readFile(uri);
+      return { content: decoder.decode(bytes) };
+    }
+    if (uri.scheme === 'file') {
+      const handle = await open(uri.fsPath, 'r');
+      try {
+        const buf = Buffer.alloc(MAX_READ_BYTES);
+        const { bytesRead } = await handle.read(buf, 0, MAX_READ_BYTES, 0);
+        return { content: decoder.decode(buf.subarray(0, bytesRead)), truncated: true };
+      } finally {
+        await handle.close();
+      }
+    }
+    const bytes = await vscode.workspace.fs.readFile(uri);
+    return { content: decoder.decode(bytes.subarray(0, MAX_READ_BYTES)), truncated: true };
+  }
+
+  private async collectFiles(): Promise<CollectedAttachment[]> {
     const folder = vscode.workspace.workspaceFolders?.[0];
     const picked = await vscode.window.showOpenDialog({
       canSelectMany: false,
@@ -135,25 +149,22 @@ export class VscodeAttachmentProvider implements AttachmentProvider {
     }
     const uri = picked[0];
     const stat = await vscode.workspace.fs.stat(uri);
-    if (stat.size > MAX_FILE_BYTES) {
-      throw new AttachmentError('File exceeds 512KB');
-    }
-    const bytes = await vscode.workspace.fs.readFile(uri);
+    const read = await this.readText(uri, stat.size);
     const inWorkspace = vscode.workspace.getWorkspaceFolder(uri) !== undefined;
     const label = inWorkspace
       ? vscode.workspace.asRelativePath(uri, false)
       : uri.fsPath;
-    return [{ label, content: new TextDecoder('utf-8', { fatal: false }).decode(bytes) }];
+    return [{ label, ...read }];
   }
 
-  private async collectTree(): Promise<{ label: string; content: string }[]> {
+  private async collectTree(): Promise<CollectedAttachment[]> {
     requireWorkspaceFolder();
     const uris = await vscode.workspace.findFiles('**/*', EXCLUDED_GLOBS, MAX_TREE_FILES);
     const paths = uris.map((uri) => vscode.workspace.asRelativePath(uri, false));
     return [{ label: 'Directory tree', content: buildTreeFromPaths(paths) }];
   }
 
-  private async collectDiff(): Promise<{ label: string; content: string }[]> {
+  private async collectDiff(): Promise<CollectedAttachment[]> {
     const folder = requireWorkspaceFolder();
     const cwd = folder.uri.fsPath;
     let output: string | undefined;

@@ -281,12 +281,14 @@ describe('ChatController attachments', () => {
           id: expect.any(String),
           kind: 'currentFile',
           label: 'src/a.ts',
-          detail: '30000 chars',
+          detail: '30000/35000 chars (truncated)',
         },
       ],
     });
     expect(h.controller.pendingAttachments).toHaveLength(1);
     expect(h.controller.pendingAttachments[0].content).toHaveLength(30000);
+    expect(h.controller.pendingAttachments[0].truncated).toBe(true);
+    expect(h.controller.pendingAttachments[0].originalChars).toBe(35000);
     const id = h.controller.pendingAttachments[0].id;
 
     h.posts.length = 0;
@@ -335,6 +337,8 @@ describe('ChatController attachments', () => {
     const userMsg = userAdded!.message;
     expect(userMsg.role === 'user' && userMsg.attachments).toHaveLength(1);
     expect(userMsg.role === 'user' && userMsg.attachments![0].content).toHaveLength(30000);
+    expect(userMsg.role === 'user' && userMsg.attachments![0].truncated).toBe(true);
+    expect(req.context).toContain('### File: src/a.ts (truncated: showing 30000 of 35000 chars)');
 
     expect(h.posts.at(-1)).toEqual({ type: 'attachments', items: [] });
     expect(h.controller.pendingAttachments).toHaveLength(0);
@@ -585,5 +589,49 @@ describe('ChatController token and references', () => {
     const h = makeHarness();
     await h.controller.handleMessage({ type: 'openSettings' });
     expect(h.ui.openSettingsCalls).toBe(1);
+  });
+});
+
+
+describe('ChatController continueInCopilot', () => {
+  it('sends a bounded handoff prompt to Copilot Chat', async () => {
+    const h = makeHarness();
+    const conv = h.store.create({ backend: 'deepwiki', mode: 'fast', repo: 'a/b' });
+    h.store.addMessage(conv.id, { id: 'u1', role: 'user', text: 'Where is main?', createdAt: 1 });
+    h.store.addMessage(conv.id, {
+      id: 'a1',
+      role: 'assistant',
+      body: 'It is in src/main.ts.',
+      references: [{ file_path: 'src/main.ts', range_start: 1, range_end: 5 }],
+      status: 'done',
+      createdAt: 2,
+    });
+    let opened = '';
+    (h.ui as unknown as { openCopilotChat?: (q: string) => Promise<void> }).openCopilotChat =
+      async (q: string) => {
+        opened = q;
+      };
+
+    await h.controller.handleMessage({
+      type: 'continueInCopilot',
+      conversationId: conv.id,
+      messageId: 'a1',
+    });
+
+    expect(opened).toContain('Repository: a/b');
+    expect(opened).toContain('Where is main?');
+    expect(opened).toContain('It is in src/main.ts.');
+    expect(opened).toContain('src/main.ts:1-5');
+  });
+
+  it('posts an error when the answer is missing', async () => {
+    const h = makeHarness();
+    const conv = h.store.create({ backend: 'deepwiki', mode: 'fast', repo: 'a/b' });
+    await h.controller.handleMessage({
+      type: 'continueInCopilot',
+      conversationId: conv.id,
+      messageId: 'nope',
+    });
+    expect(h.posts.at(-1)).toMatchObject({ type: 'error', messageId: null });
   });
 });

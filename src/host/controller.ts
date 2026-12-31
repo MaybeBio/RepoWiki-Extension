@@ -19,8 +19,14 @@ import {
 } from '../backends/errors';
 import { normalizeRepo } from '../backends/repo';
 import { applyLimits, buildContextBlock } from '../attachments/format';
+import { buildCopilotHandoff } from '../util/handoff';
 import { AttachmentError } from '../attachments/types';
-import type { AttachmentDescriptor, AttachmentKind, PendingAttachment } from '../attachments/types';
+import type {
+  AttachmentDescriptor,
+  AttachmentKind,
+  CollectedAttachment,
+  PendingAttachment,
+} from '../attachments/types';
 import type { HostToWebview, WebviewToHost } from '../protocol/messages';
 import { ConversationStore } from '../state/store';
 import type {
@@ -41,6 +47,7 @@ export interface HostUi {
   confirm(message: string, confirmLabel: string): Promise<boolean>;
   openExternal(url: string): Promise<void>;
   openUrl?(url: string): Promise<void>;
+  openCopilotChat?(query: string): Promise<void>;
   openSettings(): Promise<void>;
   getZreadToken(): Promise<string | undefined>;
   storeZreadToken(value: string): Promise<void>;
@@ -48,9 +55,9 @@ export interface HostUi {
 }
 
 export interface AttachmentProvider {
-  collect(kind: AttachmentKind): Promise<{ label: string; content: string }[]>;
+  collect(kind: AttachmentKind): Promise<CollectedAttachment[]>;
   listFiles?(): Promise<string[]>;
-  collectPaths?(paths: string[]): Promise<{ label: string; content: string }[]>;
+  collectPaths?(paths: string[]): Promise<CollectedAttachment[]>;
 }
 
 export interface ControllerConfig {
@@ -233,6 +240,9 @@ export class ChatController {
       case 'retry':
         await this.handleRetry(msg);
         return;
+      case 'continueInCopilot':
+        await this.handleContinueInCopilot(msg);
+        return;
       case 'setZreadToken':
         await this.handleSetZreadToken();
         return;
@@ -355,7 +365,13 @@ export class ChatController {
     const pendingForSend = applyLimits(this.pendingAttachments, this.config.getAttachmentLimits?.());
     const sentAttachmentIds = pendingForSend.map((item) => item.id);
     const storedAttachments: StoredAttachment[] = pendingForSend.map(
-      ({ kind, label, content }) => ({ kind, label, content }),
+      ({ kind, label, content, truncated, originalChars }) => ({
+        kind,
+        label,
+        content,
+        ...(truncated ? { truncated } : {}),
+        ...(originalChars !== undefined ? { originalChars } : {}),
+      }),
     );
     const context = buildContextBlock(pendingForSend);
 
@@ -628,11 +644,14 @@ export class ChatController {
   }
 
   private attachmentDescriptors(): AttachmentDescriptor[] {
-    return this.pendingAttachments.map(({ id, kind, label, content }) => ({
+    return this.pendingAttachments.map(({ id, kind, label, content, truncated, originalChars }) => ({
       id,
       kind,
       label,
-      detail: `${content.length} chars`,
+      detail:
+        truncated && originalChars !== undefined
+          ? `${content.length}/${originalChars} chars (truncated)`
+          : `${content.length} chars`,
     }));
   }
 
@@ -641,7 +660,7 @@ export class ChatController {
   }
 
   private async handleAttach(msg: Extract<WebviewToHost, { type: 'attach' }>): Promise<void> {
-    let collected: { label: string; content: string }[];
+    let collected: CollectedAttachment[];
     try {
       collected = await this.attachments.collect(msg.kind);
     } catch (err) {
@@ -663,6 +682,8 @@ export class ChatController {
       kind: msg.kind,
       label: item.label,
       content: item.content,
+      ...(item.truncated ? { truncated: true } : {}),
+      ...(item.originalChars !== undefined ? { originalChars: item.originalChars } : {}),
     }));
     const limited = applyLimits([...this.pendingAttachments, ...added], this.config.getAttachmentLimits?.());
     this.pendingAttachments.splice(0, this.pendingAttachments.length, ...limited);
@@ -694,7 +715,7 @@ export class ChatController {
       });
       return;
     }
-    let collected: { label: string; content: string }[];
+    let collected: CollectedAttachment[];
     try {
       collected = await this.attachments.collectPaths(msg.paths);
     } catch (err) {
@@ -712,6 +733,8 @@ export class ChatController {
       kind: 'files',
       label: item.label,
       content: item.content,
+      ...(item.truncated ? { truncated: true } : {}),
+      ...(item.originalChars !== undefined ? { originalChars: item.originalChars } : {}),
     }));
     const limited = applyLimits([...this.pendingAttachments, ...added], this.config.getAttachmentLimits?.());
     this.pendingAttachments.splice(0, this.pendingAttachments.length, ...limited);
@@ -772,6 +795,8 @@ export class ChatController {
       kind: item.kind,
       label: item.label,
       content: item.content,
+      ...(item.truncated ? { truncated: item.truncated } : {}),
+      ...(item.originalChars !== undefined ? { originalChars: item.originalChars } : {}),
     }));
     const context = buildContextBlock(contextItems);
     const history = collectHistory(conversation.messages.slice(0, userIndex));
@@ -785,6 +810,51 @@ export class ChatController {
       thread,
       createdAt: Date.now(),
     });
+  }
+
+  private async handleContinueInCopilot(
+    msg: Extract<WebviewToHost, { type: 'continueInCopilot' }>,
+  ): Promise<void> {
+    const conversation = this.store.get(msg.conversationId);
+    const answer = conversation?.messages.find(
+      (m) => m.id === msg.messageId && m.role === 'assistant',
+    );
+    if (!conversation || !answer || answer.role !== 'assistant') {
+      this.post({
+        type: 'error',
+        conversationId: msg.conversationId,
+        messageId: null,
+        message: 'Cannot continue: answer message not found',
+        retryable: false,
+      });
+      return;
+    }
+    const prompt = buildCopilotHandoff(
+      conversation,
+      answer,
+      this.config.getHistoryLimits?.(),
+    );
+    if (!this.ui.openCopilotChat) {
+      this.post({
+        type: 'error',
+        conversationId: msg.conversationId,
+        messageId: null,
+        message: 'Copilot Chat integration is not available',
+        retryable: false,
+      });
+      return;
+    }
+    try {
+      await this.ui.openCopilotChat(prompt);
+    } catch (err) {
+      this.post({
+        type: 'error',
+        conversationId: msg.conversationId,
+        messageId: null,
+        message: `Could not open Copilot Chat: ${err instanceof Error ? err.message : String(err)}`,
+        retryable: false,
+      });
+    }
   }
 
   private async handleSetZreadToken(): Promise<void> {
