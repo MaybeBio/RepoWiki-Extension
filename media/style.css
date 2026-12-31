@@ -1059,15 +1059,66 @@ textarea:focus {
 
 .mermaid-block .mermaid-diagram {
   padding: 8px 4px;
-  overflow-x: auto;
+  overflow: auto;
+  max-height: 70vh;
   background: transparent;
 }
 
 .mermaid-diagram svg {
   display: block;
-  max-width: 100%;
+  max-width: none;
   height: auto;
   margin: 0 auto;
+}
+
+.mermaid-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-top: 4px;
+}
+
+.mermaid-tool-btn {
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--vscode-descriptionForeground);
+  font: inherit;
+  font-size: 0.8em;
+  padding: 1px 6px;
+  cursor: pointer;
+}
+
+.mermaid-tool-btn:hover:not(:disabled) {
+  color: var(--vscode-foreground);
+  background: var(--vscode-toolbar-hoverBackground, var(--vscode-list-hoverBackground));
+  border-color: var(--vscode-focusBorder, var(--vscode-panel-border, transparent));
+}
+
+.mermaid-tool-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.mermaid-tool-btn.active {
+  color: var(--vscode-button-foreground, #fff);
+  background: var(--vscode-button-background, #0e639c);
+}
+
+.mermaid-zoom-label {
+  min-width: 3.2em;
+  text-align: center;
+  font-size: 0.8em;
+  color: var(--vscode-descriptionForeground);
+}
+
+.mermaid-pannable {
+  cursor: grab;
+}
+
+.mermaid-pannable.mermaid-dragging {
+  cursor: grabbing;
+  user-select: none;
 }
 
 .mermaid-source {
@@ -1093,10 +1144,74 @@ textarea:focus {
 }
 
 
-.mix-btn.active {
-  background: var(--vscode-button-background, transparent);
-  color: var(--vscode-button-foreground, inherit);
-  border-color: var(--vscode-focusBorder, transparent);
+.mix-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 4px;
+  border-radius: 12px;
+  cursor: pointer;
+  user-select: none;
+  touch-action: none;
+  outline: none;
+}
+
+.mix-switch:focus-visible {
+  box-shadow: 0 0 0 1px var(--vscode-focusBorder, #3794ff);
+}
+
+.mix-track {
+  position: relative;
+  width: 44px;
+  height: 20px;
+  border-radius: 10px;
+  background: var(--vscode-input-background, rgba(128, 128, 128, 0.25));
+  border: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.45));
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.mix-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  background: var(--vscode-button-background, #0e639c);
+  border-radius: 10px 0 0 10px;
+  pointer-events: none;
+}
+
+.mix-switch.dragging .mix-fill,
+.mix-switch.dragging .mix-knob {
+  transition: none;
+}
+
+.mix-fill,
+.mix-knob {
+  transition: width 0.12s ease, left 0.12s ease;
+}
+
+.mix-knob {
+  position: absolute;
+  top: 1px;
+  left: 1px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--vscode-button-foreground, #fff);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+}
+
+.mix-label {
+  font-size: 0.82em;
+  color: var(--vscode-descriptionForeground);
+  font-weight: 600;
+}
+
+.mix-switch.on .mix-label {
+  color: var(--vscode-button-background, #3794ff);
 }
 
 .selectors.mix-active {

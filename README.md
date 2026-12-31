@@ -12,7 +12,7 @@ Ask DeepWiki, CodeWiki, or Zread about any public GitHub repository from a VS Co
 - Clickable citations that open the matching file and line on GitHub
 - Persisted conversation history
 - Attach the current file, selection, directory tree, or `git diff` as context
-- Mermaid code blocks in answers render as diagrams
+- Mermaid code blocks in answers render as diagrams (intrinsic size, scrollable, with Pan / zoom / Reset controls)
 - **Mix** mode: each turn can target a different repo/backend/mode in the same conversation, continuing each target's own thread when you switch back
 - Copy button on every answer, plus **Copilot** to continue the answer in Copilot Chat
 - Proxy support for all three backends (setting, VS Code `http.proxy`, or env vars)
@@ -61,7 +61,7 @@ Alternatively, set `repowiki.zreadToken` in Settings. The Token button stores it
 
 ## Mix mode
 
-Enable **Mix** in the top bar to mix repositories/backends in one conversation:
+Slide the **Mix** switch in the top bar to the right (blue fill) to mix repositories/backends in one conversation:
 
 - With Mix off, the selectors configure the conversation exactly as before.
 - With Mix on, the selectors choose the target for the next turn only. Each message records its target and shows a badge.

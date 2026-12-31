@@ -48,6 +48,33 @@ describe('renderMermaidBlocks', () => {
     expect(wrapper.dataset.mermaidState).toBe('error');
   });
 
+  it('shows zoom/pan controls and scales the SVG via its viewBox', async () => {
+    const { container, wrapper, pre } = setup();
+    await renderMermaidBlocks(container, async (id) =>
+      `<svg id="${id}" viewBox="0 0 1000 400" width="100%"></svg>`,
+    );
+    const svg = wrapper.querySelector('svg')!;
+    expect(svg.getAttribute('width')).toBe('1000');
+    expect(svg.getAttribute('height')).toBe('400');
+    const toolbar = wrapper.querySelector('.mermaid-toolbar')!;
+    expect(toolbar.querySelector('.mermaid-pan-btn')).not.toBeNull();
+    const zoomLabel = toolbar.querySelector('.mermaid-zoom-label')!;
+    const buttons = Array.from(toolbar.querySelectorAll<HTMLButtonElement>('button'));
+    const zoomIn = buttons.find((b) => b.textContent === '+')!;
+    const reset = buttons.find((b) => b.textContent === 'Reset')!;
+    zoomIn.click();
+    expect(svg.getAttribute('width')).toBe('1250');
+    expect(zoomLabel.textContent).toBe('125%');
+    reset.click();
+    expect(svg.getAttribute('width')).toBe('1000');
+    expect(zoomLabel.textContent).toBe('100%');
+    const panBtn = toolbar.querySelector<HTMLButtonElement>('.mermaid-pan-btn')!;
+    panBtn.click();
+    expect(panBtn.classList.contains('active')).toBe(true);
+    expect(wrapper.querySelector('.mermaid-diagram')!.classList.contains('mermaid-pannable')).toBe(true);
+    expect(pre.closest('details.mermaid-source')).not.toBeNull();
+  });
+
   it('ignores non-mermaid code blocks', async () => {
     const { container, wrapper } = setup('typescript', 'const x = 1');
     await renderMermaidBlocks(container, async () => '<svg/>');

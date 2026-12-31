@@ -132,9 +132,17 @@ backBtn.type = 'button';
 backBtn.title = 'Back';
 const titleEl = el('div', 'topbar-title', 'RepoWiki Chat');
 const topbarActions = el('div', 'topbar-actions');
-const mixBtn = el('button', 'btn ghost mix-btn', 'Mix');
-mixBtn.type = 'button';
-mixBtn.title = 'Mix repositories and backends in one conversation';
+const mixSwitch = el('div', 'mix-switch');
+mixSwitch.setAttribute('role', 'switch');
+mixSwitch.setAttribute('aria-checked', 'false');
+mixSwitch.tabIndex = 0;
+mixSwitch.title = 'Slide right to enable Mix mode (mix repositories/backends per turn)';
+const mixTrack = el('div', 'mix-track');
+const mixFill = el('div', 'mix-fill');
+const mixKnob = el('div', 'mix-knob');
+mixTrack.append(mixFill, mixKnob);
+const mixLabel = el('span', 'mix-label', 'Mix');
+mixSwitch.append(mixTrack, mixLabel);
 const newConvBtn = el('button', 'btn ghost new-conv', '＋');
 newConvBtn.type = 'button';
 newConvBtn.title = 'New conversation';
@@ -144,7 +152,7 @@ settingsBtn.title = 'Settings';
 const tokenBtn = el('button', 'btn icon token-btn', 'Token');
 tokenBtn.type = 'button';
 tokenBtn.title = 'Set Zread token';
-topbarActions.append(mixBtn, newConvBtn, tokenBtn, settingsBtn);
+topbarActions.append(mixSwitch, newConvBtn, tokenBtn, settingsBtn);
 topbar.append(backBtn, titleEl, topbarActions);
 
 const homeView = el('section', 'home-view');
@@ -325,6 +333,7 @@ function renderHeader(): void {
   backBtn.hidden = state.view !== 'chat';
   titleEl.textContent =
     state.view === 'chat' && conversation ? conversation.title : 'RepoWiki Chat';
+  renderMixSwitch();
 }
 
 function renderHistory(): void {
@@ -450,6 +459,24 @@ function renderRepoError(): void {
   repoErrorEl.textContent = state.repoError ?? '';
 }
 
+function renderMixSwitch(progress?: number): void {
+  const p = Math.max(0, Math.min(1, progress ?? (state.mixMode ? 1 : 0)));
+  mixFill.style.width = `${p * 100}%`;
+  mixKnob.style.left = `calc(${p * 100}% - ${p * 16}px)`;
+  mixSwitch.classList.toggle('on', state.mixMode);
+  mixSwitch.setAttribute('aria-checked', String(state.mixMode));
+}
+
+function setMixMode(next: boolean): void {
+  state.mixMode = next;
+  if (state.activeId && getActiveConversation()) {
+    post({ type: 'setConfig', conversationId: state.activeId, mixMode: next });
+  }
+  renderHeader();
+  renderSelectors();
+  renderMessages(false);
+}
+
 function formatTarget(target: TurnTarget): string {
   const repos = [target.repo, ...(target.extraRepos ?? [])].join(', ');
   const parts = [repos, BACKEND_LABELS[target.backend]];
@@ -475,8 +502,7 @@ function renderSelectors(): void {
   backendSelect.value = state.backend;
   modeSelect.value = state.mode;
   modeGroup.hidden = state.backend !== 'deepwiki';
-  mixBtn.classList.toggle('active', state.mixMode);
-  mixBtn.setAttribute('aria-pressed', String(state.mixMode));
+  renderMixSwitch();
   selectors.classList.toggle('mix-active', state.mixMode);
   extraRepoField.hidden = !state.mixMode;
   backendLabel.textContent = state.mixMode ? 'Next backend' : 'Backend';
@@ -1309,15 +1335,51 @@ newConvBtn.addEventListener('click', () => {
   });
 });
 
-mixBtn.addEventListener('click', () => {
-  const next = !state.mixMode;
-  state.mixMode = next;
-  if (state.activeId && getActiveConversation()) {
-    post({ type: 'setConfig', conversationId: state.activeId, mixMode: next });
+let mixDragging = false;
+function mixProgressFromEvent(ev: PointerEvent): number {
+  const rect = mixTrack.getBoundingClientRect();
+  if (rect.width <= 0) return state.mixMode ? 1 : 0;
+  const usable = Math.max(1, rect.width - 16);
+  return Math.max(0, Math.min(1, (ev.clientX - rect.left - 8) / usable));
+}
+mixSwitch.addEventListener('pointerdown', (ev) => {
+  if (ev.button !== 0) return;
+  mixDragging = true;
+  mixSwitch.classList.add('dragging');
+  try {
+    mixSwitch.setPointerCapture(ev.pointerId);
+  } catch {
+    // ignore synthetic events
   }
-  renderHeader();
-  renderSelectors();
-  renderMessages(false);
+  renderMixSwitch(mixProgressFromEvent(ev));
+  ev.preventDefault();
+});
+mixSwitch.addEventListener('pointermove', (ev) => {
+  if (!mixDragging) return;
+  renderMixSwitch(mixProgressFromEvent(ev));
+});
+mixSwitch.addEventListener('pointerup', (ev) => {
+  if (!mixDragging) return;
+  mixDragging = false;
+  mixSwitch.classList.remove('dragging');
+  try {
+    mixSwitch.releasePointerCapture(ev.pointerId);
+  } catch {
+    // ignore
+  }
+  const progress = mixProgressFromEvent(ev);
+  setMixMode(progress >= 0.5);
+});
+mixSwitch.addEventListener('pointercancel', () => {
+  mixDragging = false;
+  mixSwitch.classList.remove('dragging');
+  renderMixSwitch();
+});
+mixSwitch.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Enter' || ev.key === ' ') {
+    ev.preventDefault();
+    setMixMode(!state.mixMode);
+  }
 });
 
 settingsBtn.addEventListener('click', () => {
