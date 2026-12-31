@@ -6,9 +6,14 @@ import { buildTreeFromPaths, EXCLUDED_GLOBS } from './format';
 import { AttachmentError } from './types';
 import type { AttachmentKind, CollectedAttachment } from './types';
 
-// Read at most this many bytes from any file; larger files are truncated and
-// flagged so the prompt header can say so, instead of being rejected.
-const MAX_READ_BYTES = 2 * 1024 * 1024;
+// Default read cap per attached file; larger files are truncated and flagged
+// so the prompt header can say so, instead of being rejected. Configurable via
+// the repowiki.maxAttachmentBytes setting.
+const DEFAULT_MAX_READ_BYTES = 2 * 1024 * 1024;
+
+export interface VscodeAttachmentOptions {
+  getMaxReadBytes?: () => number;
+}
 const MAX_FILES = 50000;
 const MAX_TREE_FILES = 2000;
 const DIFF_TIMEOUT_MS = 10000;
@@ -46,6 +51,18 @@ function runGitDiff(cwd: string, args: string[]): Promise<string> {
 }
 
 export class VscodeAttachmentProvider implements AttachmentProvider {
+  private readonly getMaxReadBytes: () => number;
+
+  constructor(options: VscodeAttachmentOptions = {}) {
+    this.getMaxReadBytes =
+      options.getMaxReadBytes ?? (() => DEFAULT_MAX_READ_BYTES);
+  }
+
+  private maxReadBytes(): number {
+    const value = this.getMaxReadBytes();
+    return Number.isFinite(value) && value > 0 ? Math.floor(value) : DEFAULT_MAX_READ_BYTES;
+  }
+
   async collect(kind: AttachmentKind): Promise<CollectedAttachment[]> {
     switch (kind) {
       case 'currentFile':
@@ -118,22 +135,23 @@ export class VscodeAttachmentProvider implements AttachmentProvider {
     size: number,
   ): Promise<{ content: string; truncated?: boolean }> {
     const decoder = new TextDecoder('utf-8', { fatal: false });
-    if (size <= MAX_READ_BYTES) {
+    const maxBytes = this.maxReadBytes();
+    if (size <= maxBytes) {
       const bytes = await vscode.workspace.fs.readFile(uri);
       return { content: decoder.decode(bytes) };
     }
     if (uri.scheme === 'file') {
       const handle = await open(uri.fsPath, 'r');
       try {
-        const buf = Buffer.alloc(MAX_READ_BYTES);
-        const { bytesRead } = await handle.read(buf, 0, MAX_READ_BYTES, 0);
+        const buf = Buffer.alloc(maxBytes);
+        const { bytesRead } = await handle.read(buf, 0, maxBytes, 0);
         return { content: decoder.decode(buf.subarray(0, bytesRead)), truncated: true };
       } finally {
         await handle.close();
       }
     }
     const bytes = await vscode.workspace.fs.readFile(uri);
-    return { content: decoder.decode(bytes.subarray(0, MAX_READ_BYTES)), truncated: true };
+    return { content: decoder.decode(bytes.subarray(0, maxBytes)), truncated: true };
   }
 
   private async collectFiles(): Promise<CollectedAttachment[]> {

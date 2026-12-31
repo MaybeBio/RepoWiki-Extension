@@ -141,24 +141,60 @@
           "default": 300,
           "description": "Timeout in seconds for Zread answers."
         },
+        "repowiki.handoffMaxTurns": {
+          "type": "number",
+          "default": 20,
+          "minimum": 0,
+          "maximum": 20,
+          "description": "Maximum number of previous conversation turns included when continuing an answer in Copilot Chat."
+        },
+        "repowiki.handoffMaxChars": {
+          "type": "number",
+          "default": 64000,
+          "minimum": 0,
+          "maximum": 64000,
+          "description": "Maximum total characters of previous conversation turns included in the Copilot Chat handoff prompt."
+        },
+        "repowiki.handoffMaxAnswerChars": {
+          "type": "number",
+          "default": 64000,
+          "minimum": 0,
+          "maximum": 64000,
+          "description": "Maximum characters of the current answer included in the Copilot Chat handoff prompt; longer answers are truncated with a note."
+        },
+        "repowiki.maxAttachmentBytes": {
+          "type": "number",
+          "default": 8388608,
+          "minimum": 1,
+          "maximum": 8388608,
+          "description": "Maximum bytes read from an attached file before truncating (default/max 8388608 = 8 MB). Larger files are truncated and marked, not rejected."
+        },
         "repowiki.historyMaxTurns": {
           "type": "number",
-          "default": 4,
+          "default": 20,
+          "minimum": 0,
+          "maximum": 20,
           "description": "Maximum number of previous turns sent as context when a new backend thread starts."
         },
         "repowiki.historyMaxChars": {
           "type": "number",
-          "default": 8000,
+          "default": 64000,
+          "minimum": 0,
+          "maximum": 64000,
           "description": "Maximum characters of previous turns sent as context."
         },
         "repowiki.maxAttachmentChars": {
           "type": "number",
-          "default": 30000,
+          "default": 100000,
+          "minimum": 1000,
+          "maximum": 100000,
           "description": "Maximum characters kept per attachment."
         },
         "repowiki.maxTotalAttachmentChars": {
           "type": "number",
-          "default": 100000,
+          "default": 500000,
+          "minimum": 1000,
+          "maximum": 500000,
           "description": "Maximum total characters across all attachments."
         }
       }

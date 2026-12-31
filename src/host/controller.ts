@@ -19,7 +19,7 @@ import {
 } from '../backends/errors';
 import { normalizeRepo } from '../backends/repo';
 import { applyLimits, buildContextBlock } from '../attachments/format';
-import { buildCopilotHandoff } from '../util/handoff';
+import { buildCopilotHandoff, type HandoffLimits } from '../util/handoff';
 import { AttachmentError } from '../attachments/types';
 import type {
   AttachmentDescriptor,
@@ -67,6 +67,7 @@ export interface ControllerConfig {
   getDefaultMode?(): DeepWikiMode;
   getTimeoutMs?(backend: BackendId, mode: DeepWikiMode): number;
   getHistoryLimits?(): { maxTurns?: number; maxChars?: number };
+  getHandoffLimits?(): HandoffLimits;
   getAttachmentLimits?(): { maxChars?: number; totalChars?: number };
 }
 
@@ -832,7 +833,7 @@ export class ChatController {
     const prompt = buildCopilotHandoff(
       conversation,
       answer,
-      this.config.getHistoryLimits?.(),
+      this.config.getHandoffLimits?.() ?? this.config.getHistoryLimits?.(),
     );
     if (!this.ui.openCopilotChat) {
       this.post({

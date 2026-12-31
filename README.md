@@ -48,17 +48,21 @@ Alternatively, set `repowiki.zreadToken` in Settings. The Token button stores it
 | `repowiki.deepTimeoutSeconds` | `300` | Timeout for DeepWiki Deep mode |
 | `repowiki.codemapTimeoutSeconds` | `300` | Timeout for DeepWiki Codemap mode |
 | `repowiki.zreadTimeoutSeconds` | `300` | Timeout for Zread answers |
-| `repowiki.historyMaxTurns` | `4` | Previous turns carried over when starting a new backend thread |
-| `repowiki.historyMaxChars` | `8000` | Max characters of carried-over history |
-| `repowiki.maxAttachmentChars` | `30000` | Max characters per attachment |
-| `repowiki.maxTotalAttachmentChars` | `100000` | Max total attachment characters |
+| `repowiki.handoffMaxTurns` | `20` | Max previous turns included in the Copilot handoff prompt |
+| `repowiki.handoffMaxChars` | `64000` | Max characters of previous turns in the Copilot handoff prompt |
+| `repowiki.handoffMaxAnswerChars` | `64000` | Max characters of the current answer in the Copilot handoff prompt |
+| `repowiki.maxAttachmentBytes` | `8388608` | Max bytes read per attached file before truncating (default 2 MB) |
+| `repowiki.historyMaxTurns` | `20` | Previous turns carried over when starting a new backend thread |
+| `repowiki.historyMaxChars` | `64000` | Max characters of carried-over history |
+| `repowiki.maxAttachmentChars` | `100000` | Max characters per attachment |
+| `repowiki.maxTotalAttachmentChars` | `500000` | Max total attachment characters |
 
 ## Copy and continue in Copilot
 
 - Every finished answer has a **copy** button at the bottom right.
 - **Copilot** (next to copy) opens Copilot Chat with the answer prefilled in the input box. The prompt is bounded:
-  - current question and answer (answer capped at 16,000 characters, with a truncation note),
-  - recent previous turns (bounded by `repowiki.historyMaxTurns`, default 4, and `repowiki.historyMaxChars`, default 8,000),
+  - current question and answer (answer capped by `repowiki.handoffMaxAnswerChars`, default 16,000 characters, with a truncation note),
+  - recent previous turns (bounded by `repowiki.handoffMaxTurns`, default 4, and `repowiki.handoffMaxChars`, default 8,000),
   - referenced file paths and line ranges.
   Switch the Copilot Chat mode to **Agent** and send (you can append instructions such as "apply this and run tests"). It uses the current Copilot Chat session, not a guaranteed new conversation — start a new chat first if you want a clean context.
 

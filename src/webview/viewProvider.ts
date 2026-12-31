@@ -233,7 +233,12 @@ export class RepoWikiViewProvider implements vscode.WebviewViewProvider {
         codewiki: new CodeWikiBackend({ cache: bootstrapStore, fetch: proxiedFetch }),
         zread: new ZreadBackend({ fetch: proxiedFetch }),
       },
-      attachments: new VscodeAttachmentProvider(),
+      attachments: new VscodeAttachmentProvider({
+        getMaxReadBytes: () =>
+          vscode.workspace
+            .getConfiguration('repowiki')
+            .get<number>('maxAttachmentBytes', 8 * 1024 * 1024),
+      }),
       ui: this.ui,
       config: {
         getZreadModel: () =>
@@ -266,15 +271,23 @@ export class RepoWikiViewProvider implements vscode.WebviewViewProvider {
         getHistoryLimits: () => {
           const cfg = vscode.workspace.getConfiguration('repowiki');
           return {
-            maxTurns: cfg.get<number>('historyMaxTurns', 4),
-            maxChars: cfg.get<number>('historyMaxChars', 8000),
+            maxTurns: cfg.get<number>('historyMaxTurns', 20),
+            maxChars: cfg.get<number>('historyMaxChars', 64000),
+          };
+        },
+        getHandoffLimits: () => {
+          const cfg = vscode.workspace.getConfiguration('repowiki');
+          return {
+            maxTurns: cfg.get<number>('handoffMaxTurns', 20),
+            maxChars: cfg.get<number>('handoffMaxChars', 64000),
+            maxAnswerChars: cfg.get<number>('handoffMaxAnswerChars', 64000),
           };
         },
         getAttachmentLimits: () => {
           const cfg = vscode.workspace.getConfiguration('repowiki');
           return {
-            maxChars: cfg.get<number>('maxAttachmentChars', 30000),
-            totalChars: cfg.get<number>('maxTotalAttachmentChars', 100000),
+            maxChars: cfg.get<number>('maxAttachmentChars', 100000),
+            totalChars: cfg.get<number>('maxTotalAttachmentChars', 500000),
           };
         },
       },

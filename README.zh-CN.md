@@ -48,17 +48,21 @@ npm run build
 | `repowiki.deepTimeoutSeconds` | `300` | DeepWiki Deep 超时（秒） |
 | `repowiki.codemapTimeoutSeconds` | `300` | DeepWiki Codemap 超时（秒） |
 | `repowiki.zreadTimeoutSeconds` | `300` | Zread 回答超时（秒） |
-| `repowiki.historyMaxTurns` | `4` | 切换后端/模式后携带的历史轮数 |
-| `repowiki.historyMaxChars` | `8000` | 携带历史的最大字符数 |
-| `repowiki.maxAttachmentChars` | `30000` | 单个附件最大字符数 |
-| `repowiki.maxTotalAttachmentChars` | `100000` | 附件总字符上限 |
+| `repowiki.handoffMaxTurns` | `20` | 交接给 Copilot 时携带的最大历史轮数 |
+| `repowiki.handoffMaxChars` | `64000` | 交接给 Copilot 时历史内容的最大字符数 |
+| `repowiki.handoffMaxAnswerChars` | `64000` | 交接给 Copilot 时当前回答的最大字符数 |
+| `repowiki.maxAttachmentBytes` | `8388608` | 单个附件最多读取的字节数（默认 8 MB），超出会截断 |
+| `repowiki.historyMaxTurns` | `20` | 切换后端/模式后携带的历史轮数 |
+| `repowiki.historyMaxChars` | `64000` | 携带历史的最大字符数 |
+| `repowiki.maxAttachmentChars` | `100000` | 单个附件最大字符数 |
+| `repowiki.maxTotalAttachmentChars` | `500000` | 附件总字符上限 |
 
 ## 复制与交给 Copilot 继续
 
 - 每条完成的回答右下角都有**复制**按钮（两个重叠方块的图标）。
 - 旁边的 **Copilot** 按钮会在 Copilot Chat 输入框里预填一段 prompt（带有限制）：
-  - 当前问题和回答（回答最多 16,000 字符，超出会附截断说明），
-  - 最近几轮历史（受 `repowiki.historyMaxTurns` 默认 4、`repowiki.historyMaxChars` 默认 8000 限制），
+  - 当前问题和回答（回答最多 `repowiki.handoffMaxAnswerChars` 字符，默认 16,000，超出会附截断说明），
+  - 最近几轮历史（受 `repowiki.handoffMaxTurns` 默认 4、`repowiki.handoffMaxChars` 默认 8000 限制），
   - 回答引用的文件路径与行号。
   切到 Copilot Chat 的 **Agent** 模式后发送即可（可自行追加“按这个改代码并跑测试”等指令）。它复用当前 Copilot Chat 会话，不保证新开对话——想要干净上下文可以先新建一个 Chat。
 
