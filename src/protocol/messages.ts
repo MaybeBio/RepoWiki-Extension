@@ -4,13 +4,13 @@ import type { Conversation, Message } from '../state/types';
 
 export type WebviewToHost =
   | { type: 'ready' }
-  | { type: 'send'; conversationId: string; text: string; backend: BackendId; mode: DeepWikiMode; repo: string }
+  | { type: 'send'; conversationId: string; text: string; backend: BackendId; mode: DeepWikiMode; repo: string; mixMode?: boolean }
   | { type: 'cancel'; conversationId: string }
-  | { type: 'newConversation'; backend?: BackendId; mode?: DeepWikiMode; repo?: string }
+  | { type: 'newConversation'; backend?: BackendId; mode?: DeepWikiMode; repo?: string; mixMode?: boolean }
   | { type: 'selectConversation'; id: string }
   | { type: 'renameConversation'; id: string; title: string }
   | { type: 'deleteConversation'; id: string }
-  | { type: 'setConfig'; conversationId: string; backend?: BackendId; mode?: DeepWikiMode; repo?: string }
+  | { type: 'setConfig'; conversationId: string; backend?: BackendId; mode?: DeepWikiMode; repo?: string; mixMode?: boolean }
   | { type: 'searchRepos'; requestId: string; backend: BackendId; query: string }
   | { type: 'attach'; kind: AttachmentKind }
   | { type: 'listFiles'; requestId: string }

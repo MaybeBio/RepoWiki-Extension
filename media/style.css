@@ -1055,3 +1055,58 @@ textarea:focus {
 .msg-copy-btn svg {
   display: block;
 }
+
+
+.mermaid-block .mermaid-diagram {
+  padding: 8px 4px;
+  overflow-x: auto;
+  background: transparent;
+}
+
+.mermaid-diagram svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+}
+
+.mermaid-source {
+  margin-top: 4px;
+  font-size: 0.85em;
+  color: var(--vscode-descriptionForeground);
+}
+
+.mermaid-source summary {
+  cursor: pointer;
+  padding: 2px 0;
+  user-select: none;
+}
+
+.mermaid-error {
+  margin: 6px 0;
+  padding: 4px 8px;
+  border-radius: 3px;
+  font-size: 0.88em;
+  color: var(--vscode-errorForeground, #f48771);
+  background: var(--vscode-inputValidation-errorBackground, rgba(255, 0, 0, 0.12));
+  border: 1px solid var(--vscode-inputValidation-errorBorder, transparent);
+}
+
+
+.mix-btn.active {
+  background: var(--vscode-button-background, transparent);
+  color: var(--vscode-button-foreground, inherit);
+  border-color: var(--vscode-focusBorder, transparent);
+}
+
+.selectors.mix-active {
+  border-left: 2px solid var(--vscode-focusBorder, transparent);
+  padding-left: 8px;
+}
+
+.msg-target {
+  font-size: 0.78em;
+  color: var(--vscode-descriptionForeground);
+  margin-bottom: 4px;
+  font-weight: 500;
+}

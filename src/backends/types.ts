@@ -3,7 +3,7 @@ export type DeepWikiMode = 'fast' | 'deep' | 'codemap';
 export interface Reference { file_path: string; range_start: number | null; range_end: number | null; }
 export interface SourceFile { repo: string; path: string; content: string; }
 export interface ThreadState { queryId?: string; talkId?: string; parentMessageId?: string; commit?: string; }
-export interface HistoryTurn { question: string; answer: string; }
+export interface HistoryTurn { question: string; answer: string; repo?: string; backend?: BackendId; mode?: DeepWikiMode; }
 export interface AskRequest {
   repo: string; question: string; mode?: DeepWikiMode; context: string;
   history: HistoryTurn[]; thread: ThreadState; lang: string; model: string; token?: string;

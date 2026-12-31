@@ -254,3 +254,20 @@ describe('ConversationStore', () => {
     expect(dangling.getActive()).toBeNull();
   });
 });
+
+
+describe('ConversationStore mix mode', () => {
+  it('persists mixMode and per-target threads', async () => {
+    const { store, peek } = makeStore();
+    const conv = store.create({ backend: 'deepwiki', mode: 'fast', repo: 'a/b', mixMode: true });
+    expect(conv.mixMode).toBe(true);
+    store.setTargetThread(conv.id, 'deepwiki:a/b:fast', { queryId: 'q1', commit: 'abc' });
+    expect(store.get(conv.id)?.threads?.['deepwiki:a/b:fast']).toEqual({ queryId: 'q1', commit: 'abc' });
+    expect(store.get(conv.id)?.thread).toEqual({ queryId: 'q1', commit: 'abc' });
+    await store.flush();
+
+    const { store: reloaded } = makeStore(peek());
+    expect(reloaded.get(conv.id)?.mixMode).toBe(true);
+    expect(reloaded.get(conv.id)?.threads?.['deepwiki:a/b:fast']?.queryId).toBe('q1');
+  });
+});

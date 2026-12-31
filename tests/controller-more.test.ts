@@ -635,3 +635,96 @@ describe('ChatController continueInCopilot', () => {
     expect(h.posts.at(-1)).toMatchObject({ type: 'error', messageId: null });
   });
 });
+
+
+describe('ChatController mix mode', () => {
+  it('keeps per-target threads and sends labelled cross-repo history', async () => {
+    const h = makeHarness();
+    const conv = h.store.create({ backend: 'deepwiki', mode: 'fast', repo: 'a/one' });
+    await h.controller.handleMessage({ type: 'setConfig', conversationId: conv.id, mixMode: true });
+    expect(h.store.get(conv.id)?.mixMode).toBe(true);
+
+    h.backends.deepwiki.nextAsk((call) =>
+      call.resolve(answer({ body: 'ans A1', thread: { queryId: 'qA', commit: 'shaA' } })),
+    );
+    await h.controller.handleMessage(
+      send(conv.id, 'q1', { repo: 'a/one', backend: 'deepwiki', mode: 'fast' }),
+    );
+    const req1 = h.backends.deepwiki.calls[0].req;
+    expect(req1.repo).toBe('a/one');
+    expect(req1.thread).toEqual({});
+    const after1 = h.store.get(conv.id)!;
+    expect(after1.messages[1].role === 'assistant' && after1.messages[1].target).toEqual({
+      repo: 'a/one',
+      backend: 'deepwiki',
+      mode: 'fast',
+    });
+    expect(after1.threads?.['deepwiki:a/one:fast']).toEqual({
+      queryId: 'qA',
+      commit: 'shaA',
+    });
+
+    h.backends.zread.nextAsk((call) =>
+      call.resolve(answer({ body: 'ans B1', thread: { talkId: 'tB' } })),
+    );
+    await h.controller.handleMessage(
+      send(conv.id, 'q2', { repo: 'b/two', backend: 'zread', mode: 'fast' }),
+    );
+    const req2 = h.backends.zread.calls[0].req;
+    expect(req2.repo).toBe('b/two');
+    expect(req2.thread).toEqual({});
+    expect(req2.context).toContain('[a/one · deepwiki/fast]');
+    expect(req2.context).toContain('q1');
+    expect(h.store.get(conv.id)?.threads?.['zread:b/two']).toEqual({ talkId: 'tB' });
+
+    h.backends.deepwiki.nextAsk((call) =>
+      call.resolve(answer({ body: 'ans A2', thread: { queryId: 'qA2' } })),
+    );
+    await h.controller.handleMessage(
+      send(conv.id, 'q3', { repo: 'a/one', backend: 'deepwiki', mode: 'fast' }),
+    );
+    const req3 = h.backends.deepwiki.calls[1].req;
+    expect(req3.repo).toBe('a/one');
+    expect(req3.thread).toEqual({ queryId: 'qA', commit: 'shaA' });
+    expect(req3.context).toContain('[b/two · zread/fast]');
+    expect(req3.context).not.toContain('[a/one · deepwiki/fast]');
+    expect(h.store.get(conv.id)?.threads?.['deepwiki:a/one:fast']?.queryId).toBe('qA2');
+  });
+
+  it('seeds the thread map when Mix is enabled mid-conversation', async () => {
+    const h = makeHarness();
+    const conv = h.store.create({ backend: 'deepwiki', mode: 'fast', repo: 'a/one' });
+    h.store.setThread(conv.id, { queryId: 'legacy' });
+    await h.controller.handleMessage({ type: 'setConfig', conversationId: conv.id, mixMode: true });
+    expect(h.store.get(conv.id)?.threads?.['deepwiki:a/one:fast']).toEqual({
+      queryId: 'legacy',
+    });
+  });
+
+  it('retries a mixed turn against its original target', async () => {
+    const h = makeHarness();
+    const conv = h.store.create({ backend: 'deepwiki', mode: 'fast', repo: 'a/one' });
+    h.store.setConfig(conv.id, { mixMode: true, backend: 'zread', repo: 'b/two' });
+    h.store.addMessage(conv.id, {
+      id: 'u1',
+      role: 'user',
+      text: 'ask b',
+      target: { repo: 'b/two', backend: 'zread', mode: 'fast' },
+      createdAt: 1,
+    });
+    h.store.addMessage(conv.id, {
+      id: 'a1',
+      role: 'assistant',
+      body: '',
+      references: [],
+      status: 'error',
+      error: 'boom',
+      target: { repo: 'b/two', backend: 'zread', mode: 'fast' },
+      createdAt: 2,
+    });
+    h.backends.zread.nextAsk((call) => call.resolve(answer({ body: 'retried', thread: {} })));
+    await h.controller.handleMessage({ type: 'retry', conversationId: conv.id, messageId: 'a1' });
+    expect(h.backends.zread.calls[0].req.repo).toBe('b/two');
+    expect(h.backends.deepwiki.calls).toHaveLength(0);
+  });
+});

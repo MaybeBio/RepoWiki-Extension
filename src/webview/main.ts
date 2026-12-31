@@ -3,9 +3,10 @@ import { InvalidRepoError } from '../backends/errors';
 import { normalizeRepo } from '../backends/repo';
 import type { BackendId, DeepWikiMode, Reference, RepoHit } from '../backends/types';
 import type { HostToWebview, WebviewToHost } from '../protocol/messages';
-import type { AssistantMessage, Conversation, Message } from '../state/types';
+import type { AssistantMessage, Conversation, Message, TurnTarget } from '../state/types';
 import { resolveLink } from './links';
 import { enhanceCodeBlocks, renderMarkdown } from './markdown';
+import { renderMermaidBlocks } from './mermaid';
 
 declare function acquireVsCodeApi(): {
   postMessage(message: unknown): void;
@@ -25,6 +26,7 @@ interface UiState {
   view: 'home' | 'chat';
   backend: BackendId;
   mode: DeepWikiMode;
+  mixMode: boolean;
   repoInput: string;
   repo: string | null;
   repoError: string | undefined;
@@ -46,6 +48,7 @@ const state: UiState = {
   view: 'home',
   backend: 'deepwiki',
   mode: 'fast',
+  mixMode: false,
   repoInput: '',
   repo: null,
   repoError: undefined,
@@ -127,6 +130,9 @@ backBtn.type = 'button';
 backBtn.title = 'Back';
 const titleEl = el('div', 'topbar-title', 'RepoWiki Chat');
 const topbarActions = el('div', 'topbar-actions');
+const mixBtn = el('button', 'btn ghost mix-btn', 'Mix');
+mixBtn.type = 'button';
+mixBtn.title = 'Mix repositories and backends in one conversation';
 const newConvBtn = el('button', 'btn ghost new-conv', '＋');
 newConvBtn.type = 'button';
 newConvBtn.title = 'New conversation';
@@ -136,7 +142,7 @@ settingsBtn.title = 'Settings';
 const tokenBtn = el('button', 'btn icon token-btn', 'Token');
 tokenBtn.type = 'button';
 tokenBtn.title = 'Set Zread token';
-topbarActions.append(newConvBtn, tokenBtn, settingsBtn);
+topbarActions.append(mixBtn, newConvBtn, tokenBtn, settingsBtn);
 topbar.append(backBtn, titleEl, topbarActions);
 
 const homeView = el('section', 'home-view');
@@ -432,10 +438,21 @@ function renderRepoError(): void {
   repoErrorEl.textContent = state.repoError ?? '';
 }
 
+function formatTarget(target: TurnTarget): string {
+  const parts = [target.repo, BACKEND_LABELS[target.backend]];
+  if (target.backend === 'deepwiki') parts.push(target.mode);
+  return parts.join(' · ');
+}
+
 function renderSelectors(): void {
   backendSelect.value = state.backend;
   modeSelect.value = state.mode;
   modeGroup.hidden = state.backend !== 'deepwiki';
+  mixBtn.classList.toggle('active', state.mixMode);
+  mixBtn.setAttribute('aria-pressed', String(state.mixMode));
+  selectors.classList.toggle('mix-active', state.mixMode);
+  backendLabel.textContent = state.mixMode ? 'Next backend' : 'Backend';
+  modeLabel.textContent = state.mixMode ? 'Next mode' : 'Mode';
   repoInput.placeholder = SUPPORTS_SEARCH[state.backend]
     ? 'GitHub Repo (e.g. facebook/react)'
     : 'GitHub Repo (owner/repo)';
@@ -505,6 +522,9 @@ function buildMessageElement(message: Message): HTMLElement {
     const wrap = el('div', 'message user');
     wrap.dataset.messageId = message.id;
     const bubble = el('div', 'bubble');
+    if (message.target) {
+      bubble.appendChild(el('div', 'msg-target', formatTarget(message.target)));
+    }
     bubble.appendChild(el('div', 'user-text', message.text));
     const attachments = message.attachments ?? [];
     if (attachments.length > 0) {
@@ -524,6 +544,9 @@ function buildMessageElement(message: Message): HTMLElement {
   const wrap = el('div', 'message assistant');
   wrap.dataset.messageId = message.id;
   const bubble = el('div', 'bubble');
+  if (message.target) {
+    bubble.appendChild(el('div', 'msg-target', formatTarget(message.target)));
+  }
 
   if (message.reasoning) {
     const details = el('details', 'reasoning');
@@ -548,6 +571,7 @@ function buildMessageElement(message: Message): HTMLElement {
   } else {
     markdownEl.innerHTML = renderMarkdown(message.body ?? '', references.length);
     enhanceCodeBlocks(markdownEl);
+    void renderMermaidBlocks(markdownEl);
   }
   bubble.appendChild(markdownEl);
 
@@ -770,6 +794,11 @@ function scheduleSearch(): void {
 }
 
 function postSetConfig(patch: { backend?: BackendId; mode?: DeepWikiMode; repo?: string }): void {
+  if (state.mixMode && state.activeId && getActiveConversation()) {
+    // In mix mode the selectors only choose the next turn's target; each send
+    // carries it explicitly, so don't mutate/reset the conversation config.
+    return;
+  }
   if (state.activeId) {
     post({ type: 'setConfig', conversationId: state.activeId, ...patch });
     return;
@@ -835,6 +864,7 @@ function syncSelectorsFromActive(closeSearch: boolean): void {
   const previousRepoInput = state.repoInput;
   state.backend = conversation.backend;
   state.mode = conversation.mode;
+  state.mixMode = Boolean(conversation.mixMode);
   state.repo = conversation.repo;
   const typingRepo =
     !closeSearch && (state.searchOpen || document.activeElement === repoInput);
@@ -935,6 +965,7 @@ function sendMessage(): void {
     backend: state.backend,
     mode: state.mode,
     repo,
+    ...(state.mixMode ? { mixMode: true } : {}),
   });
   inputEl.value = '';
   autosize();
@@ -976,6 +1007,7 @@ function handleHydrate(msg: Extract<HostToWebview, { type: 'hydrate' }>): void {
   streamStatuses.clear();
   state.backend = msg.defaultBackend ?? 'deepwiki';
   state.mode = msg.defaultMode ?? 'fast';
+  state.mixMode = false;
   state.repo = null;
   state.repoInput = '';
   state.repoError = undefined;
@@ -1229,7 +1261,19 @@ newConvBtn.addEventListener('click', () => {
     backend: state.backend,
     mode: state.mode,
     ...(repo ? { repo } : {}),
+    ...(state.mixMode ? { mixMode: true } : {}),
   });
+});
+
+mixBtn.addEventListener('click', () => {
+  const next = !state.mixMode;
+  state.mixMode = next;
+  if (state.activeId && getActiveConversation()) {
+    post({ type: 'setConfig', conversationId: state.activeId, mixMode: next });
+  }
+  renderHeader();
+  renderSelectors();
+  renderMessages(false);
 });
 
 settingsBtn.addEventListener('click', () => {
@@ -1255,7 +1299,7 @@ backendSelect.addEventListener('change', () => {
   renderSelectors();
   renderBanner();
   updateComposerState();
-  if (state.activeId && getActiveConversation()) {
+  if (!state.mixMode && state.activeId && getActiveConversation()) {
     post({ type: 'setConfig', conversationId: state.activeId, backend: next });
   }
 });
@@ -1263,7 +1307,7 @@ backendSelect.addEventListener('change', () => {
 modeSelect.addEventListener('change', () => {
   state.mode = modeSelect.value as DeepWikiMode;
   updateComposerState();
-  if (state.activeId && getActiveConversation()) {
+  if (!state.mixMode && state.activeId && getActiveConversation()) {
     post({ type: 'setConfig', conversationId: state.activeId, mode: state.mode });
   }
 });
@@ -1455,7 +1499,15 @@ messagesEl.addEventListener('click', (ev) => {
   const messageEl = anchor.closest('.message');
   const messageId = messageEl instanceof HTMLElement ? messageEl.dataset.messageId : undefined;
   const found = messageId ? findAssistantMessage(messageId) : undefined;
-  const url = resolveLink(rawHref, found ? { ...found.conversation, commit: found.conversation.thread.commit } : undefined);
+  const linkContext = found
+    ? {
+        ...found.conversation,
+        repo: found.message.target?.repo ?? found.conversation.repo,
+        backend: found.message.target?.backend ?? found.conversation.backend,
+        commit: found.message.commit ?? found.conversation.thread.commit,
+      }
+    : undefined;
+  const url = resolveLink(rawHref, linkContext);
   if (url) post({ type: 'openUrl', url });
 });
 
@@ -1467,16 +1519,21 @@ function postOpenReference(
 ): void {
   const ref = message.references[index];
   if (!ref) return;
-  const repo = conversation.repo ?? state.repo;
+  const target = message.target;
+  const repo = target?.repo ?? conversation.repo ?? state.repo;
   if (!repo) return;
+  const backend = target?.backend ?? conversation.backend;
+  const commit = target
+    ? message.commit
+    : (message.commit ?? conversation.thread.commit);
   post({
     type: 'openReference',
     repo,
     path: ref.file_path,
     start: ref.range_start,
     end: ref.range_end,
-    backend: conversation.backend,
-    ...(conversation.thread.commit ? { commit: conversation.thread.commit } : {}),
+    backend,
+    ...(commit ? { commit } : {}),
   });
 }
 

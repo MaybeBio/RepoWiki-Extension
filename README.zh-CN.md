@@ -12,6 +12,8 @@
 - 引用可点击，跳到 GitHub 对应文件和行号
 - 多会话历史，持久化保存
 - 可附加当前文件、选区、目录树、`git diff` 作为上下文
+- 回答中的 Mermaid 代码块会渲染成图
+- **Mix** 模式：同一对话里每轮可切换不同仓库/后端/模式，切回旧目标时自动续用该目标自己的线程
 - 每条回答底部有复制按钮，并有 **Copilot** 按钮可把回答交给 Copilot Chat 继续
 - 三个后端都支持代理（扩展设置、VS Code `http.proxy` 或环境变量）
 
@@ -56,6 +58,15 @@ npm run build
 | `repowiki.historyMaxChars` | `64000` | 携带历史的最大字符数 |
 | `repowiki.maxAttachmentChars` | `100000` | 单个附件最大字符数 |
 | `repowiki.maxTotalAttachmentChars` | `500000` | 附件总字符上限 |
+
+## Mix 模式
+
+点击顶栏 **Mix** 开关，在同一个对话里混用不同仓库/后端：
+
+- Mix 关闭时，仓库/后端/模式选择器就是会话配置，行为和之前完全一致。
+- Mix 打开时，选择器只决定**下一轮**的目标；每条消息记录自己的目标并显示徽标。
+- 每个 `仓库 + 后端 + 模式` 各自保留服务端线程（DeepWiki `query_id`、Zread `talk_id`），切回旧目标时自动续用该线程；其他目标的最近历史会带仓库/后端标注拼进上下文，受 `historyMaxTurns` / `historyMaxChars` 限制。
+- Retry 和引用链接都按消息原始目标处理。
 
 ## 复制与交给 Copilot 继续
 

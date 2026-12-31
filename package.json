@@ -212,6 +212,7 @@
     "dompurify": "^3.2.6",
     "https-proxy-agent": "^7.0.7",
     "marked": "^15.0.12",
+    "mermaid": "^11.17.2",
     "undici": "^6.29.2",
     "ws": "^8.18.2"
   },

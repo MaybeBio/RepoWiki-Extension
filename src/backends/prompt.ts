@@ -23,12 +23,17 @@ export function formatHistory(history: HistoryTurn[], maxTurns = 4, maxChars = 8
   const blocks: string[] = [];
 
   for (let i = recent.length - 1; i >= 0; i--) {
-    const prefix = `Q: ${recent[i].question}\n\nA: `;
+    const turn = recent[i];
+    const labelParts: string[] = [];
+    if (turn.repo) labelParts.push(turn.repo);
+    if (turn.backend) labelParts.push(turn.mode ? `${turn.backend}/${turn.mode}` : turn.backend);
+    const label = labelParts.length > 0 ? `[${labelParts.join(' · ')}] ` : '';
+    const prefix = `${label}Q: ${turn.question}\n\nA: `;
     const separator = blocks.length > 0 ? HISTORY_SEPARATOR.length : 0;
     const overhead = separator + prefix.length;
     if (overhead > remaining) break;
 
-    const original = recent[i].answer;
+    const original = turn.answer;
     if (overhead + original.length <= remaining) {
       blocks.unshift(prefix + original);
       remaining -= overhead + original.length;

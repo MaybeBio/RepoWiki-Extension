@@ -42,6 +42,10 @@ export function buildCopilotHandoff(
   const maxChars = Math.max(0, limits.maxChars ?? HANDOFF_MAX_CHARS);
   const maxAnswerChars = Math.max(0, limits.maxAnswerChars ?? HANDOFF_MAX_ANSWER_CHARS);
 
+  const target = answer.target;
+  const repo = target?.repo ?? conversation.repo;
+  const backend = target?.backend ?? conversation.backend;
+  const mode = target?.mode ?? conversation.mode;
   const messages = conversation.messages;
   const answerIndex = messages.findIndex((m) => m.id === answer.id);
   const end = answerIndex >= 0 ? answerIndex : messages.length;
@@ -73,7 +77,11 @@ export function buildCopilotHandoff(
       continue;
     }
     const user = messages[assistantIndex - 1] as UserMessage;
-    const block = `### User\n${user.text}\n\n### RepoWiki\n${assistant.body}`;
+    const turnTarget = assistant.target ?? user.target;
+    const label = turnTarget
+      ? ` (${turnTarget.repo} · ${turnTarget.backend}${turnTarget.backend === 'deepwiki' ? `/${turnTarget.mode}` : ''})`
+      : '';
+    const block = `### User${label}\n${user.text}\n\n### RepoWiki\n${assistant.body}`;
     if (used + block.length > maxChars) {
       omittedEarlier = true;
       break;
@@ -96,8 +104,8 @@ export function buildCopilotHandoff(
   sections.push(
     [
       'Continue from this RepoWiki Chat answer as a coding agent in the current workspace.',
-      `Repository: ${conversation.repo ?? '(not set)'}`,
-      `Backend: ${conversation.backend} (${conversation.mode})`,
+      `Repository: ${repo ?? '(not set)'}`,
+      `Backend: ${backend} (${mode})`,
     ].join('\n'),
   );
   if (pairs.length > 0 || omittedEarlier) {

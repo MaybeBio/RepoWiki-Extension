@@ -12,6 +12,8 @@ Ask DeepWiki, CodeWiki, or Zread about any public GitHub repository from a VS Co
 - Clickable citations that open the matching file and line on GitHub
 - Persisted conversation history
 - Attach the current file, selection, directory tree, or `git diff` as context
+- Mermaid code blocks in answers render as diagrams
+- **Mix** mode: each turn can target a different repo/backend/mode in the same conversation, continuing each target's own thread when you switch back
 - Copy button on every answer, plus **Copilot** to continue the answer in Copilot Chat
 - Proxy support for all three backends (setting, VS Code `http.proxy`, or env vars)
 
@@ -56,6 +58,15 @@ Alternatively, set `repowiki.zreadToken` in Settings. The Token button stores it
 | `repowiki.historyMaxChars` | `64000` | Max characters of carried-over history |
 | `repowiki.maxAttachmentChars` | `100000` | Max characters per attachment |
 | `repowiki.maxTotalAttachmentChars` | `500000` | Max total attachment characters |
+
+## Mix mode
+
+Enable **Mix** in the top bar to mix repositories/backends in one conversation:
+
+- With Mix off, the selectors configure the conversation exactly as before.
+- With Mix on, the selectors choose the target for the next turn only. Each message records its target and shows a badge.
+- Each `repo + backend + mode` keeps its own server thread (`DeepWiki query_id`, `Zread talk_id`); switching back to an earlier target resumes that thread. Recent turns from other targets are passed as labelled context, bounded by `historyMaxTurns` / `historyMaxChars`.
+- Retry and citation links use the message's original target.
 
 ## Copy and continue in Copilot
 

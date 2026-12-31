@@ -107,3 +107,19 @@ describe('buildPrompt', () => {
     expect(out).toContain('[Question]\nhello');
   });
 });
+
+
+describe('formatHistory labels', () => {
+  it('includes repo and backend labels when present', () => {
+    const out = formatHistory([
+      { question: 'qA', answer: 'aA', repo: 'owner/a', backend: 'deepwiki', mode: 'fast' },
+    ]);
+    expect(out).toContain('[owner/a · deepwiki/fast] Q: qA');
+  });
+
+  it('omits labels for plain history turns', () => {
+    const out = formatHistory([{ question: 'q', answer: 'a' }]);
+    expect(out).toContain('Q: q');
+    expect(out).not.toContain('[·');
+  });
+});

@@ -18,6 +18,7 @@ import {
   TimeoutError,
 } from '../backends/errors';
 import { normalizeRepo } from '../backends/repo';
+import { formatHistory } from '../backends/prompt';
 import { applyLimits, buildContextBlock } from '../attachments/format';
 import { buildCopilotHandoff, type HandoffLimits } from '../util/handoff';
 import { AttachmentError } from '../attachments/types';
@@ -34,6 +35,7 @@ import type {
   Conversation,
   Message,
   StoredAttachment,
+  TurnTarget,
   UserMessage,
 } from '../state/types';
 
@@ -125,7 +127,10 @@ function cleanReferencePath(path: string): string {
  * next user message (skipping errored/cancelled/streaming placeholders, e.g.
  * a failed attempt followed by a successful retry).
  */
-function collectHistory(messages: Message[]): HistoryTurn[] {
+function collectHistory(
+  messages: Message[],
+  opts?: { withTargets?: boolean; fallbackTarget?: TurnTarget },
+): HistoryTurn[] {
   const history: HistoryTurn[] = [];
   for (let i = 0; i < messages.length; i++) {
     const message = messages[i];
@@ -137,10 +142,26 @@ function collectHistory(messages: Message[]): HistoryTurn[] {
       if (next.status === 'done') answer = next;
     }
     if (answer) {
-      history.push({ question: message.text, answer: answer.body });
+      const turn: HistoryTurn = { question: message.text, answer: answer.body };
+      if (opts?.withTargets) {
+        const target = answer.target ?? message.target ?? opts.fallbackTarget;
+        if (target) {
+          turn.repo = target.repo;
+          turn.backend = target.backend;
+          turn.mode = target.mode;
+        }
+      }
+      history.push(turn);
     }
   }
   return history;
+}
+
+function targetKey(target: TurnTarget): string {
+  // Only DeepWiki's mode changes the server-side thread type.
+  return target.backend === 'deepwiki'
+    ? `${target.backend}:${target.repo}:${target.mode}`
+    : `${target.backend}:${target.repo}`;
 }
 
 function mapAskError(err: unknown, backendId: BackendId): { message: string; retryable: boolean } {
@@ -329,10 +350,20 @@ export class ChatController {
     let needsUpsert = false;
     let created = false;
     if (!conversation) {
-      conversation = this.store.create({ backend: msg.backend, mode: msg.mode, repo });
+      conversation = this.store.create({
+        backend: msg.backend,
+        mode: msg.mode,
+        repo,
+        ...(msg.mixMode ? { mixMode: true } : {}),
+      });
       needsUpsert = true;
       created = true;
-    } else {
+    }
+    if (conversation.mixMode) {
+      await this.handleMixSend(conversation, msg, repo, question, { created, needsUpsert });
+      return;
+    }
+    if (!created) {
       const differs =
         conversation.backend !== msg.backend ||
         conversation.mode !== msg.mode ||
@@ -403,6 +434,103 @@ export class ChatController {
     });
   }
 
+  private async handleMixSend(
+    conversation: Conversation,
+    msg: Extract<WebviewToHost, { type: 'send' }>,
+    repo: string,
+    question: string,
+    flags: { created: boolean; needsUpsert: boolean },
+  ): Promise<void> {
+    const conversationId = conversation.id;
+    const target: TurnTarget = { repo, backend: msg.backend, mode: msg.mode };
+    const key = targetKey(target);
+    const fallbackTarget: TurnTarget = {
+      repo: conversation.repo ?? repo,
+      backend: conversation.backend,
+      mode: conversation.mode,
+    };
+    let needsUpsert = flags.needsUpsert;
+    const differs =
+      conversation.backend !== target.backend ||
+      conversation.mode !== target.mode ||
+      conversation.repo !== target.repo;
+    if (differs) {
+      this.store.setConfig(conversationId, {
+        backend: target.backend,
+        mode: target.mode,
+        repo: target.repo,
+      });
+      needsUpsert = true;
+    }
+    if (needsUpsert) this.postConversationUpsert(conversationId);
+    if (flags.created) {
+      this.post({ type: 'activeChanged', activeId: conversationId });
+    }
+
+    const priorMessages = conversation.messages.slice();
+    const thread = { ...((conversation.threads ?? {})[key] ?? {}) };
+    const hasThread = Object.keys(thread).length > 0;
+    const limits = this.config.getHistoryLimits?.() ?? {};
+    let historyTurns = collectHistory(priorMessages, { withTargets: true, fallbackTarget });
+    if (hasThread) {
+      historyTurns = historyTurns.filter(
+        (turn) =>
+          targetKey({
+            repo: turn.repo ?? '',
+            backend: turn.backend ?? 'deepwiki',
+            mode: turn.mode ?? 'fast',
+          }) !== key,
+      );
+    }
+    const historyBlock = formatHistory(historyTurns, limits.maxTurns, limits.maxChars);
+
+    const pendingForSend = applyLimits(this.pendingAttachments, this.config.getAttachmentLimits?.());
+    const sentAttachmentIds = pendingForSend.map((item) => item.id);
+    const storedAttachments: StoredAttachment[] = pendingForSend.map(
+      ({ kind, label, content, truncated, originalChars }) => ({
+        kind,
+        label,
+        content,
+        ...(truncated ? { truncated } : {}),
+        ...(originalChars !== undefined ? { originalChars } : {}),
+      }),
+    );
+    let context = buildContextBlock(pendingForSend);
+    if (historyBlock.trim()) {
+      context = [context, historyBlock].filter((part) => part.trim().length > 0).join('\n\n');
+    }
+
+    const createdAt = Date.now();
+    const userMessage: UserMessage = {
+      id: this.newId(),
+      role: 'user',
+      text: question,
+      target,
+      createdAt,
+      ...(storedAttachments.length > 0 ? { attachments: storedAttachments } : {}),
+    };
+    this.store.addMessage(conversationId, userMessage);
+    this.post({ type: 'messageAdded', conversationId, message: clone(userMessage) });
+
+    const priorHasUser = priorMessages.some((m) => m.role === 'user');
+    if (!priorHasUser && conversation.title === DEFAULT_TITLE) {
+      this.store.rename(conversationId, ConversationStore.titleFromQuestion(question));
+      this.postConversationUpsert(conversationId);
+    }
+
+    await this.launchAsk({
+      conversation,
+      question,
+      context,
+      history: [],
+      thread,
+      createdAt,
+      removeAttachmentIdsOnSuccess: sentAttachmentIds,
+      turnTarget: target,
+      threadKey: key,
+    });
+  }
+
   private async launchAsk(params: {
     conversation: Conversation;
     question: string;
@@ -411,9 +539,17 @@ export class ChatController {
     thread: ThreadState;
     createdAt: number;
     removeAttachmentIdsOnSuccess?: string[];
+    turnTarget?: TurnTarget;
+    threadKey?: string;
   }): Promise<void> {
     const { conversation, question } = params;
     const conversationId = conversation.id;
+    const target: TurnTarget =
+      params.turnTarget ?? {
+        repo: conversation.repo ?? '',
+        backend: conversation.backend,
+        mode: conversation.mode,
+      };
     const assistantId = this.newId();
     const assistantMessage: AssistantMessage = {
       id: assistantId,
@@ -422,6 +558,7 @@ export class ChatController {
       references: [],
       status: 'streaming',
       createdAt: params.createdAt,
+      ...(params.turnTarget ? { target: params.turnTarget } : {}),
     };
     this.store.addMessage(conversationId, assistantMessage);
     this.post({ type: 'messageAdded', conversationId, message: clone(assistantMessage) });
@@ -442,22 +579,29 @@ export class ChatController {
     }
     const historyLimits = this.config.getHistoryLimits?.() ?? {};
     const request: AskRequest = {
-      repo: conversation.repo ?? '',
+      repo: target.repo,
       question,
-      mode: conversation.mode,
+      mode: target.mode,
       context: params.context,
       history: params.history,
       thread: params.thread,
       lang: this.config.getZreadLang(),
       model: this.config.getZreadModel(),
       token,
-      timeoutMs: this.config.getTimeoutMs?.(conversation.backend, conversation.mode),
+      timeoutMs: this.config.getTimeoutMs?.(target.backend, target.mode),
       historyMaxTurns: historyLimits.maxTurns,
       historyMaxChars: historyLimits.maxChars,
     };
 
-    const backend = this.backends[conversation.backend];
-    await this.runAsk(entry, backend, request, params.removeAttachmentIdsOnSuccess);
+    const backend = this.backends[target.backend];
+    await this.runAsk(
+      entry,
+      backend,
+      request,
+      params.removeAttachmentIdsOnSuccess,
+      params.turnTarget,
+      params.threadKey,
+    );
   }
 
   private async runAsk(
@@ -465,6 +609,8 @@ export class ChatController {
     backend: WikiBackend,
     initialRequest: AskRequest,
     removeAttachmentIdsOnSuccess?: string[],
+    turnTarget?: TurnTarget,
+    threadKey?: string,
   ): Promise<void> {
     const { conversationId, messageId } = entry;
     const signal = entry.abort.signal;
@@ -496,9 +642,15 @@ export class ChatController {
           ...(reasoning ? { reasoning } : {}),
           ...(result.summary !== undefined ? { summary: result.summary } : {}),
           ...(result.stats !== undefined ? { stats: result.stats } : {}),
+          ...(turnTarget ? { target: turnTarget } : {}),
+          ...(turnTarget && result.thread.commit ? { commit: result.thread.commit } : {}),
         };
         this.store.updateMessage(conversationId, messageId, patch);
-        this.store.setThread(conversationId, result.thread);
+        if (threadKey) {
+          this.store.setTargetThread(conversationId, threadKey, result.thread);
+        } else {
+          this.store.setThread(conversationId, result.thread);
+        }
         this.finish(entry);
         this.post({
           type: 'answer',
@@ -518,7 +670,11 @@ export class ChatController {
         }
         if (err instanceof ThreadMissingError && !retried && hadThread) {
           retried = true;
-          this.store.setThread(conversationId, {});
+          if (threadKey) {
+            this.store.setTargetThread(conversationId, threadKey, {});
+          } else {
+            this.store.setThread(conversationId, {});
+          }
           request = { ...request, thread: {} };
           continue;
         }
@@ -782,6 +938,65 @@ export class ChatController {
       fail('Cannot retry: matching question not found');
       return;
     }
+    const retryUser = conversation.messages[userIndex] as UserMessage;
+    const retryAssistant = conversation.messages[assistantIndex] as AssistantMessage;
+    if (conversation.mixMode) {
+      const target = retryUser.target ?? retryAssistant.target;
+      if (!target) {
+        fail('Cannot retry: repository not set');
+        return;
+      }
+      this.abortInFlight(conversation.id);
+      const key = targetKey(target);
+      const thread = { ...((conversation.threads ?? {})[key] ?? {}) };
+      const hasThread = Object.keys(thread).length > 0;
+      const priorMessages = conversation.messages.slice(0, userIndex);
+      const fallbackTarget: TurnTarget = {
+        repo: conversation.repo ?? target.repo,
+        backend: conversation.backend,
+        mode: conversation.mode,
+      };
+      let historyTurns = collectHistory(priorMessages, {
+        withTargets: true,
+        fallbackTarget,
+      });
+      if (hasThread) {
+        historyTurns = historyTurns.filter(
+          (turn) =>
+            targetKey({
+              repo: turn.repo ?? '',
+              backend: turn.backend ?? 'deepwiki',
+              mode: turn.mode ?? 'fast',
+            }) !== key,
+        );
+      }
+      const limits = this.config.getHistoryLimits?.() ?? {};
+      const historyBlock = formatHistory(historyTurns, limits.maxTurns, limits.maxChars);
+      const storedAttachments = retryUser.attachments ?? [];
+      const contextItems: PendingAttachment[] = storedAttachments.map((item, index) => ({
+        id: `${retryUser.id}-att-${index}`,
+        kind: item.kind,
+        label: item.label,
+        content: item.content,
+        ...(item.truncated ? { truncated: item.truncated } : {}),
+        ...(item.originalChars !== undefined ? { originalChars: item.originalChars } : {}),
+      }));
+      let context = buildContextBlock(contextItems);
+      if (historyBlock.trim()) {
+        context = [context, historyBlock].filter((part) => part.trim().length > 0).join('\n\n');
+      }
+      await this.launchAsk({
+        conversation,
+        question: retryUser.text,
+        context,
+        history: [],
+        thread,
+        createdAt: Date.now(),
+        turnTarget: target,
+        threadKey: key,
+      });
+      return;
+    }
     if (!conversation.repo) {
       fail('Cannot retry: repository not set');
       return;
@@ -789,7 +1004,7 @@ export class ChatController {
 
     this.abortInFlight(conversation.id);
 
-    const userMessage = conversation.messages[userIndex] as UserMessage;
+    const userMessage = retryUser;
     const storedAttachments = userMessage.attachments ?? [];
     const contextItems: PendingAttachment[] = storedAttachments.map((item, index) => ({
       id: `${userMessage.id}-att-${index}`,
@@ -976,6 +1191,7 @@ export class ChatController {
       backend: msg.backend,
       mode: msg.mode,
       repo,
+      ...(msg.mixMode ? { mixMode: true } : {}),
     });
     this.postConversationUpsert(conversation.id);
     this.post({ type: 'activeChanged', activeId: conversation.id });
@@ -1038,6 +1254,7 @@ export class ChatController {
         backend: msg.backend,
         mode: msg.mode,
         repo: normalizedRepo,
+        ...(msg.mixMode ? { mixMode: true } : {}),
       });
       this.postConversationUpsert(created.id);
       this.post({ type: 'activeChanged', activeId: created.id });
@@ -1049,16 +1266,54 @@ export class ChatController {
       mode: msg.mode ?? conversation.mode,
       repo: normalizedRepo !== undefined ? normalizedRepo : conversation.repo,
     };
+    const nextMixMode =
+      msg.mixMode !== undefined ? msg.mixMode : Boolean(conversation.mixMode);
     const differs =
       merged.backend !== conversation.backend ||
       merged.mode !== conversation.mode ||
       merged.repo !== conversation.repo;
+    const mixChanged = nextMixMode !== Boolean(conversation.mixMode);
 
-    if (differs) {
+    if (mixChanged && nextMixMode) {
+      // Seed the per-target thread map from the legacy single thread so
+      // turning Mix on mid-conversation keeps the current server thread.
+      const threads = { ...(conversation.threads ?? {}) };
+      if (Object.keys(conversation.thread).length > 0) {
+        const currentTarget: TurnTarget = {
+          repo: conversation.repo ?? '',
+          backend: conversation.backend,
+          mode: conversation.mode,
+        };
+        threads[targetKey(currentTarget)] = { ...conversation.thread };
+      }
+      this.store.setConfig(conversation.id, {
+        ...merged,
+        mixMode: true,
+        threads,
+      });
+      this.postConversationUpsert(conversation.id);
+      return;
+    }
+
+    if (mixChanged && !nextMixMode) {
+      this.store.setConfig(conversation.id, { ...merged, mixMode: false });
+      this.postConversationUpsert(conversation.id);
+      return;
+    }
+
+    if (differs && !nextMixMode) {
       // Keep the conversation and its messages so context carries over to the
       // newly selected backend/mode; drop the now-invalid server thread.
       this.store.setConfig(conversation.id, merged);
       this.store.setThread(conversation.id, {});
+      this.postConversationUpsert(conversation.id);
+      return;
+    }
+
+    if (differs && nextMixMode) {
+      // Mix mode keeps per-target threads; changing the next-turn target does
+      // not invalidate any stored thread.
+      this.store.setConfig(conversation.id, merged);
       this.postConversationUpsert(conversation.id);
       return;
     }

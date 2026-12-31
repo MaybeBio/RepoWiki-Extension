@@ -45,6 +45,13 @@ function normalizeConversation(raw: unknown): Conversation | null {
     if (message) messages.push(message);
   }
   const createdAt = typeof raw.createdAt === 'number' ? raw.createdAt : 0;
+  let threads: Record<string, ThreadState> | undefined;
+  if (isRecord(raw.threads)) {
+    threads = {};
+    for (const [key, value] of Object.entries(raw.threads)) {
+      if (isRecord(value)) threads[key] = { ...value } as ThreadState;
+    }
+  }
   return {
     id: raw.id,
     title: typeof raw.title === 'string' ? raw.title : DEFAULT_TITLE,
@@ -55,6 +62,8 @@ function normalizeConversation(raw: unknown): Conversation | null {
     messages,
     createdAt,
     updatedAt: typeof raw.updatedAt === 'number' ? raw.updatedAt : createdAt,
+    ...(raw.mixMode === true ? { mixMode: true } : {}),
+    ...(threads !== undefined ? { threads } : {}),
   };
 }
 
@@ -108,7 +117,7 @@ export class ConversationStore {
     return this.state.conversations.find(c => c.id === id);
   }
 
-  create(init?: { backend?: BackendId; mode?: DeepWikiMode; repo?: string | null }): Conversation {
+  create(init?: { backend?: BackendId; mode?: DeepWikiMode; repo?: string | null; mixMode?: boolean }): Conversation {
     const timestamp = this.now();
     const conversation: Conversation = {
       id: this.newId(),
@@ -120,6 +129,7 @@ export class ConversationStore {
       messages: [],
       createdAt: timestamp,
       updatedAt: timestamp,
+      ...(init?.mixMode ? { mixMode: true } : {}),
     };
     this.state.conversations.push(conversation);
     this.state.activeId = conversation.id;
@@ -153,12 +163,23 @@ export class ConversationStore {
     this.persist();
   }
 
-  setConfig(id: string, cfg: { backend?: BackendId; mode?: DeepWikiMode; repo?: string | null }): void {
+  setConfig(id: string, cfg: {
+    backend?: BackendId;
+    mode?: DeepWikiMode;
+    repo?: string | null;
+    mixMode?: boolean;
+    threads?: Record<string, ThreadState>;
+  }): void {
     const conversation = this.get(id);
     if (!conversation) return;
     if (cfg.backend !== undefined) conversation.backend = cfg.backend;
     if (cfg.mode !== undefined) conversation.mode = cfg.mode;
     if (cfg.repo !== undefined) conversation.repo = cfg.repo;
+    if (cfg.mixMode !== undefined) {
+      if (cfg.mixMode) conversation.mixMode = true;
+      else delete conversation.mixMode;
+    }
+    if (cfg.threads !== undefined) conversation.threads = cfg.threads;
     conversation.updatedAt = this.now();
     this.persist();
   }
@@ -185,6 +206,18 @@ export class ConversationStore {
   setThread(id: string, thread: ThreadState): void {
     const conversation = this.get(id);
     if (!conversation) return;
+    conversation.thread = thread;
+    conversation.updatedAt = this.now();
+    this.persist();
+  }
+
+  setTargetThread(id: string, key: string, thread: ThreadState): void {
+    const conversation = this.get(id);
+    if (!conversation) return;
+    const threads = { ...(conversation.threads ?? {}) };
+    threads[key] = thread;
+    conversation.threads = threads;
+    // Keep the top-level thread mirroring the most recent turn for legacy paths.
     conversation.thread = thread;
     conversation.updatedAt = this.now();
     this.persist();
