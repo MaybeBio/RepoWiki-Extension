@@ -341,7 +341,10 @@ export class CodeWikiBackend implements WikiBackend {
     signal: AbortSignal,
   ): Promise<AskedAnswer> {
     this.throwIfAborted(signal);
-    const question = buildPrompt(req.question, req.context, req.history);
+    const question = buildPrompt(req.question, req.context, req.history, {
+      maxTurns: req.historyMaxTurns,
+      maxChars: req.historyMaxChars,
+    });
     const innerJson = JSON.stringify([
       [[question, 'user']],
       [null, `https://github.com/${req.repo}`],

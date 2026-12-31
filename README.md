@@ -51,7 +51,7 @@ Alternatively, set `repowiki.zreadToken` in Settings. The Token button stores it
 | `repowiki.handoffMaxTurns` | `20` | Max previous turns included in the Copilot handoff prompt |
 | `repowiki.handoffMaxChars` | `64000` | Max characters of previous turns in the Copilot handoff prompt |
 | `repowiki.handoffMaxAnswerChars` | `64000` | Max characters of the current answer in the Copilot handoff prompt |
-| `repowiki.maxAttachmentBytes` | `8388608` | Max bytes read per attached file before truncating (default 2 MB) |
+| `repowiki.maxAttachmentBytes` | `8388608` | Max bytes read per attached file before truncating (default 8 MB) |
 | `repowiki.historyMaxTurns` | `20` | Previous turns carried over when starting a new backend thread |
 | `repowiki.historyMaxChars` | `64000` | Max characters of carried-over history |
 | `repowiki.maxAttachmentChars` | `100000` | Max characters per attachment |

@@ -455,3 +455,32 @@ describe('CodeWikiBackend.ask', () => {
     expect(answer.thread).toEqual({ commit: 'abc1234' });
   });
 });
+
+
+describe('CodeWikiBackend history limits', () => {
+  it('forwards historyMaxTurns / historyMaxChars to the prompt builder', async () => {
+    const { backend, calls } = makeBackend({
+      site: () => new Response(SITE_HTML, { status: 200 }),
+      post: () => new Response(boqFrame('EgIxfe', ['ok']), { status: 200 }),
+    });
+    await backend.ask(
+      req({
+        history: [
+          { question: 'older q', answer: 'older a' },
+          { question: 'recent q', answer: 'recent a' },
+        ],
+        historyMaxTurns: 1,
+        historyMaxChars: 8000,
+      }),
+      noop,
+      signal,
+    );
+    const post = calls.find((c) => c.init?.method === 'POST')!;
+    const outer = JSON.parse(
+      decodeURIComponent((post.init!.body as string).slice('f.req='.length, -1)),
+    );
+    const question: string = JSON.parse(outer[0][0][1])[0][0][0];
+    expect(question).toContain('recent q');
+    expect(question).not.toContain('older q');
+  });
+});
